@@ -36,9 +36,28 @@ jobs:
           python -m pip install --upgrade pip
           pip install torch --index-url https://download.pytorch.org/whl/cpu
           pip install funasr modelscope onnx MNN
-          sudo apt-get update && sudo apt-get install -y execstack
-          python -c "import pathlib, MNN.__file__ as f" 2>/dev/null || true
-          find "$(python -c 'import site; print(site.getsitepackages()[0])')" -name '*mnn*.so*' -o -name '*MNN*.so*' | xargs -r execstack -c || true
+          python - <<'PY'
+          import pathlib, site, struct
+          for root in site.getsitepackages():
+              for p in pathlib.Path(root).rglob("*.so*"):
+                  if "mnn" not in p.name.lower() or not p.is_file():
+                      continue
+                  b = bytearray(p.read_bytes())
+                  if b[:4] != b"\x7fELF" or b[4] != 2 or b[5] != 1:
+                      continue
+                  e_phoff = struct.unpack_from("<Q", b, 32)[0]
+                  e_phentsize, e_phnum = struct.unpack_from("<HH", b, 54)
+                  changed = False
+                  for i in range(e_phnum):
+                      off = e_phoff + i * e_phentsize
+                      p_type, p_flags = struct.unpack_from("<II", b, off)
+                      if p_type == 0x6474e551 and (p_flags & 1):  # PT_GNU_STACK & PF_X
+                          struct.pack_into("<I", b, off + 4, p_flags & ~1)
+                          changed = True
+                  if changed:
+                      p.write_bytes(b)
+                      print("Cleared PT_GNU_STACK PF_X:", p)
+          PY
 
       - name: Export FunASR model to ONNX
         working-directory: funasr-mnn
