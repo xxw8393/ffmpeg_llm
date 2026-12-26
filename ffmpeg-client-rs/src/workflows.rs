@@ -93,5 +93,23 @@ mod tests {
         assert!(meta.contains(";FFMETADATA1"));
         assert!(meta.contains("START=10000"));
         assert!(meta.contains("title=正文"));
+
+        assert_eq!(resolve_asr_language("zh", 0.85, 0.7), "zh");
+        assert_eq!(resolve_asr_language("en", 0.5, 0.7), "auto");
+        assert_eq!(resolve_asr_language("unknown", 0.99, 0.7), "auto");
+    }
+}
+
+/// 根据关键帧/封面识别的语言与置信度决定 ASR 语种；低置信度或 unknown 时回退 `"auto"`。
+pub fn resolve_asr_language<'a>(lang: &'a str, confidence: f64, min_confidence: f64) -> &'a str {
+    let trimmed = lang.trim();
+    if trimmed.is_empty()
+        || trimmed.eq_ignore_ascii_case("unknown")
+        || trimmed.eq_ignore_ascii_case("none")
+        || confidence < min_confidence
+    {
+        "auto"
+    } else {
+        trimmed
     }
 }

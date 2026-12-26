@@ -219,3 +219,34 @@ def analyze_scene_style(video_path: str | Path, base_url: str, model: str,
         )
         raw = _chat_vision(base_url, model, system, "请分析画面风格并给出推荐参数。", frames, api_key=api_key)
         return parse_scene_style_json(raw)
+
+
+def parse_language_hint_json(raw: str, min_confidence: float = 0.7) -> dict[str, Any]:
+    """解析模型返回的语种判定 JSON；置信度不足或 unknown 时回退为 auto。"""
+    data = _extract_json(raw)
+    if not isinstance(data, dict):
+        return {"language": "auto", "confidence": 0.0, "source": "fallback"}
+    lang = str(data.get("language", "unknown")).strip().lower()
+    conf = float(data.get("confidence", 0.0))
+    if lang in ("", "unknown", "none") or conf < min_confidence:
+        return {"language": "auto", "raw_language": lang, "confidence": conf, "source": "fallback"}
+    return {"language": lang, "confidence": conf, "source": "vision"}
+
+
+def detect_video_language(video_path: str | Path, base_url: str, model: str,
+                          min_confidence: float = 0.7, api_key: str = "") -> dict[str, Any]:
+    """抽封面/关键帧让本地多模态模型预判主语言，供 ASR 选择语种（低置信度回退 auto）。"""
+    info = probe(video_path)
+    dur = info.duration or 10.0
+    timestamps = [round(dur * r, 2) for r in (0.1, 0.5)]
+    with tempfile.TemporaryDirectory() as tmp:
+        frames = extract_frames(video_path, timestamps, tmp)
+        if not frames:
+            return {"language": "auto", "confidence": 0.0, "source": "fallback"}
+        system = (
+            "你是视频主语言识别器。根据封面/关键帧中的标题、字幕或文字判断视频主语言。"
+            '只返回 JSON：{"language": "zh|en|ja|ko|unknown", "confidence": 0.0}。'
+        )
+        raw = _chat_vision(base_url, model, system, "请判断视频主语言。", frames, api_key=api_key)
+        return parse_language_hint_json(raw, min_confidence=min_confidence)
+
