@@ -36,6 +36,9 @@ jobs:
           python -m pip install --upgrade pip
           pip install torch --index-url https://download.pytorch.org/whl/cpu
           pip install funasr modelscope onnx MNN
+          sudo apt-get update && sudo apt-get install -y execstack
+          python -c "import pathlib, MNN.__file__ as f" 2>/dev/null || true
+          find "$(python -c 'import site; print(site.getsitepackages()[0])')" -name '*mnn*.so*' -o -name '*MNN*.so*' | xargs -r execstack -c || true
 
       - name: Export FunASR model to ONNX
         working-directory: funasr-mnn
