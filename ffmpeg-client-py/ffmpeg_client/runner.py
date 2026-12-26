@@ -449,4 +449,21 @@ def extract_speech_audio(src: str | Path, dst: str | Path,
     return _run_one(argv, str(dst), timeout)
 
 
+def diagnose_ffmpeg_error(stderr_text: str) -> str | None:
+    """识别用户自装 FFmpeg 的常见命令行/缺失库报错，给出可操作的修复提示。"""
+    low = (stderr_text or "").lower()
+    if "unknown encoder" in low or ("encoder" in low and "not found" in low):
+        return "当前 FFmpeg 缺少对应编码器（如 libx264/libx265/libvpx/libmp3lame）。请改用完整版 FFmpeg、使用带 --with-ffmpeg 的构建产物，或设置 FFMPEG_BIN。"
+    if "no such filter" in low or ("filter" in low and "not found" in low):
+        return "当前 FFmpeg 缺少对应滤镜（如 subtitles/drawtext/delogo/arnndn）。精简版通常未编入 libass/libfreetype，请改用完整版 FFmpeg 或设置 FFMPEG_BIN。"
+    if "unrecognized option" in low or "option not found" in low:
+        return "当前 FFmpeg 版本过旧或不支持该参数。请升级 FFmpeg 到较新版本，或改用随附的完整版二进制。"
+    if "permission denied" in low:
+        return "执行 FFmpeg 或写入产物时权限不足，请检查文件/目录权限或更换 --workspace 目录。"
+    if "invalid data found" in low or "could not find codec parameters" in low:
+        return "输入素材可能损坏，或当前 FFmpeg 无法解码该容器/编码格式。请用 ffprobe 检查输入文件。"
+    return None
+
+
+
 

@@ -46,7 +46,7 @@ jobs:
         shell: pwsh
         run: |
           $ff = "$env:RUNNER_TEMP\ffmpeg.zip"
-          Invoke-WebRequest -Uri "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip" -OutFile $ff
+          Invoke-WebRequest -Uri "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-full.zip" -OutFile $ff
           Expand-Archive -Path $ff -DestinationPath "$env:RUNNER_TEMP\ffmpeg" -Force
           $d = Get-ChildItem "$env:RUNNER_TEMP\ffmpeg" -Directory | Select-Object -First 1
           $binDir = Join-Path $d.FullName "bin"

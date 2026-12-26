@@ -201,7 +201,12 @@ fn run_one(argv: &[String], output_path: &str, timeout_s: u64) -> RunResult {
     let exists = path_or_template_exists(output_path);
     r.ok = r.returncode == 0 && exists;
     if r.ok { r.output_path = output_path.to_string(); }
-    else if r.returncode != 0 { r.error = format!("FFmpeg 退出码 {}", r.returncode); }
+    else if r.returncode != 0 {
+        r.error = match diagnose_ffmpeg_error(&stderr) {
+            Some(hint) => format!("FFmpeg 退出码 {} — {hint}", r.returncode),
+            None => format!("FFmpeg 退出码 {}", r.returncode),
+        };
+    }
     else { r.error = "未生成产物文件".into(); }
     r
 }
@@ -445,5 +450,40 @@ pub fn extract_speech_audio(
         dst.as_ref().to_string_lossy().to_string(),
     ]);
     run_one(&argv, &dst.as_ref().to_string_lossy(), 180)
+}
+
+/// 识别用户自装 FFmpeg 的常见命令行/缺失库报错，给出可操作的修复提示。
+pub fn diagnose_ffmpeg_error(stderr_text: &str) -> Option<&'static str> {
+    let low = stderr_text.to_lowercase();
+    if low.contains("unknown encoder") || (low.contains("encoder") && low.contains("not found")) {
+        return Some("当前 FFmpeg 缺少对应编码器（如 libx264/libx265/libvpx/libmp3lame）。请改用完整版 FFmpeg、重新运行带 --with-ffmpeg 的构建脚本，或设置 FFMPEG_BIN 指向完整版 ffmpeg。");
+    }
+    if low.contains("no such filter") || (low.contains("filter") && low.contains("not found")) {
+        return Some("当前 FFmpeg 缺少对应滤镜（如 subtitles/drawtext/delogo/arnndn）。精简版通常未编入 libass/libfreetype，请改用完整版 FFmpeg 或设置 FFMPEG_BIN。");
+    }
+    if low.contains("unrecognized option") || low.contains("option not found") {
+        return Some("当前 FFmpeg 版本过旧或不支持该参数。请升级 FFmpeg 到较新版本，或改用随附的完整版二进制。");
+    }
+    if low.contains("permission denied") {
+        return Some("执行 FFmpeg 或写入产物时权限不足，请检查文件/目录权限或更换 --workspace 目录。");
+    }
+    if low.contains("invalid data found") || low.contains("could not find codec parameters") {
+        return Some("输入素材可能损坏，或当前 FFmpeg 无法解码该容器/编码格式。请用 ffprobe 检查输入文件或先转码为标准 mp4。");
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn diagnose_common_ffmpeg_errors() {
+        assert!(diagnose_ffmpeg_error("Unknown encoder 'libx264'").unwrap().contains("编码器"));
+        assert!(diagnose_ffmpeg_error("No such filter: 'subtitles'").unwrap().contains("滤镜"));
+        assert!(diagnose_ffmpeg_error("Unrecognized option 'crf'.").unwrap().contains("版本过旧"));
+        assert!(diagnose_ffmpeg_error("Invalid data found when processing input").unwrap().contains("损坏"));
+        assert!(diagnose_ffmpeg_error("frame=10 fps=30").is_none());
+    }
 }
 
