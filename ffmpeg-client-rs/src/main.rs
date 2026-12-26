@@ -24,10 +24,18 @@ fn usage() {
     println!("  --cloud-provider <x> 云端后端：none=纯本地（默认）/ mock=本地链路桩（不联网）");
     println!("  --backend <x>        覆盖 Plan 后端：local / cloud / auto（local 会清掉 cloud_op）");
     println!();
+    println!("常用功能示例：");
+    println!("  基础剪辑/转正:     ffmpeg-client \"画面旋转 90 度，裁剪前 10 秒\" --media in.mp4 --dry-run");
+    println!("  音频降噪/增强:     ffmpeg-client \"降噪并归一化到 -16 LUFS\" --media in.mp4 --dry-run");
+    println!("  高质量 GIF 导出:   ffmpeg-client \"导出为 gif\" --media in.mp4 --dry-run");
+    println!("  静默区间探测:      库 API 调用 ffmpeg_client::runner::detect_silence(\"in.mp4\", -35.0, 0.5)");
+    println!("  查看能力清单:      ffmpeg-client --capabilities --json");
+    println!("  JSON Pipeline:     ffmpeg-client --pipeline flow.json --workspace ./ws --media in.mp4 --dry-run --json");
+    println!("  云端链路桩:        ffmpeg-client \"把这个视频超分增强到 1080p\" --media in.mp4 --cloud-provider mock --json");
+    println!();
     println!("本地模型示例（无需 API Key，任意 OpenAI-compatible 端点均可）：");
     println!("  macOS (oMLX):      ffmpeg-client \"裁剪前 10 秒\" --media in.mp4 --base-url http://127.0.0.1:8000/v1 --model <模型名>");
     println!("  Windows (Ollama):  ffmpeg-client.exe \"裁剪前 10 秒\" --media in.mp4 --base-url http://127.0.0.1:11434/v1 --model qwen2.5:7b");
-    println!("  JSON Pipeline:     ffmpeg-client --pipeline flow.json --workspace ./ws --media in.mp4 --dry-run --json");
     println!();
     println!("环境变量：FFMPEG_LLM_BASE_URL / FFMPEG_LLM_MODEL / FFMPEG_LLM_API_KEY（兼容 OPENAI_*）");
 }

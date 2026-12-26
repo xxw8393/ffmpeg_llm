@@ -151,8 +151,10 @@ impl OpenAIPlanner {
 }
 impl Planner for OpenAIPlanner {
     fn plan(&self, text: &str, media: &[Json], revision: &str) -> Result<Plan, String> {
+        let skill_md = include_str!("../../SKILL.md");
+        let sys_prompt = format!("{SYSTEM_PROMPT}\n\n---\n{skill_md}");
         let mut msgs: Vec<Json> = vec![jobj(vec![("role", jstr("system")),
-                                                ("content", jstr(SYSTEM_PROMPT))])];
+                                                ("content", jstr(sys_prompt))])];
         for (q, a) in FEWSHOTS {
             msgs.push(jobj(vec![("role", jstr("user")), ("content", jstr(*q))]));
             msgs.push(jobj(vec![("role", jstr("assistant")), ("content", jstr(*a))]));

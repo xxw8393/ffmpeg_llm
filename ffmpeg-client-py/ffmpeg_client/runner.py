@@ -321,3 +321,132 @@ def verify_output(path: str | Path, expected: dict | None = None,
     if expected.get("has_audio") is False and info.has_audio:
         v.issues.append("预期静音，实测仍有音轨")
     return v
+
+
+def parse_silence_intervals(stderr_text: str,
+                            total_duration: float | None = None) -> list[tuple[float, float]]:
+    """解析 FFmpeg silencedetect stderr 输出，返回静音区间 [(start, end), ...]。"""
+    import re
+    starts = [float(m.group(1)) for m in re.finditer(r"silence_start:\s*([0-9.]+)", stderr_text)]
+    ends = [float(m.group(1)) for m in re.finditer(r"silence_end:\s*([0-9.]+)", stderr_text)]
+    intervals: list[tuple[float, float]] = []
+    for i, s in enumerate(starts):
+        if i < len(ends):
+            e = ends[i]
+            if e > s:
+                intervals.append((s, e))
+        elif total_duration is not None and total_duration > s:
+            intervals.append((s, total_duration))
+    return intervals
+
+
+def detect_silence(path: str | Path, noise_db: float = -35.0,
+                   min_duration: float = 0.5, timeout: int = 120) -> list[tuple[float, float]]:
+    """调用 FFmpeg silencedetect 探测静音区间，零第三方依赖。"""
+    p = str(path)
+    if not os.path.isfile(p):
+        return []
+    info = probe(p)
+    argv = [FFMPEG, "-hide_banner", "-i", p,
+            "-af", f"silencedetect=noise={noise_db}dB:d={min_duration}",
+            "-f", "null", "-"]
+    try:
+        r = subprocess.run(argv, shell=False, capture_output=True, text=True,
+                           timeout=timeout, check=False)
+    except (FileNotFoundError, subprocess.TimeoutExpired, OSError):
+        return []
+    return parse_silence_intervals(r.stderr, info.duration)
+
+
+def run_with_progress(argv: list[str], output_path: str = "",
+                      timeout: int = 900, on_progress=None) -> RunResult:
+    """使用 -progress pipe:1 执行 FFmpeg，并按行回调进度字典。"""
+    if not argv or argv[0] != FFMPEG:
+        return RunResult(ok=False, argv=argv, error="拒绝执行非 FFmpeg 命令")
+    cmd = list(argv)
+    if "-progress" not in cmd:
+        cmd[1:1] = ["-nostats", "-progress", "pipe:1"]
+    try:
+        proc = subprocess.Popen(
+            cmd, shell=False, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
+        )
+    except FileNotFoundError:
+        return RunResult(ok=False, argv=cmd, error=f"找不到 {FFMPEG}，请先安装 FFmpeg")
+    except OSError as e:
+        return RunResult(ok=False, argv=cmd, error=f"执行失败：{e}")
+
+    progress: dict[str, str] = {}
+    try:
+        if proc.stdout:
+            for line in proc.stdout:
+                line = line.strip()
+                if "=" in line:
+                    k, v = line.split("=", 1)
+                    progress[k] = v
+                    if k == "progress" and on_progress is not None:
+                        on_progress(dict(progress))
+                        progress.clear()
+        stderr = proc.stderr.read() if proc.stderr else ""
+        rc = proc.wait(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.wait()
+        return RunResult(ok=False, argv=cmd, error=f"执行超时（>{timeout}s）")
+
+    tail = "\n".join(stderr.strip().splitlines()[-25:])
+    ok = rc == 0 and (not output_path or os.path.exists(output_path))
+    return RunResult(
+        ok=ok, argv=cmd, output_path=output_path if ok else "",
+        returncode=rc, stderr_tail=tail,
+        error="" if ok else (f"FFmpeg 退出码 {rc}" if rc else "未生成产物文件"),
+    )
+
+
+def parse_black_intervals(stderr_text: str) -> list[tuple[float, float]]:
+    """解析 FFmpeg blackdetect stderr 输出，返回黑屏区间 [(start, end), ...]。"""
+    import re
+    out: list[tuple[float, float]] = []
+    for m in re.finditer(r"black_start:([0-9.]+)\s+black_end:([0-9.]+)", stderr_text):
+        s, e = float(m.group(1)), float(m.group(2))
+        if e > s:
+            out.append((s, e))
+    return out
+
+
+def detect_black(path: str | Path, min_duration: float = 0.5,
+                 pic_th: float = 0.98, timeout: int = 120) -> list[tuple[float, float]]:
+    """调用 FFmpeg blackdetect 探测黑屏区间，零第三方依赖。"""
+    p = str(path)
+    if not os.path.isfile(p):
+        return []
+    argv = [FFMPEG, "-hide_banner", "-i", p,
+            "-vf", f"blackdetect=d={min_duration}:pic_th={pic_th}",
+            "-an", "-f", "null", "-"]
+    try:
+        r = subprocess.run(argv, shell=False, capture_output=True, text=True,
+                           timeout=timeout, check=False)
+    except (FileNotFoundError, subprocess.TimeoutExpired, OSError):
+        return []
+    return parse_black_intervals(r.stderr)
+
+
+def extract_subtitles(src: str | Path, dst: str | Path,
+                      stream_index: int = 0, timeout: int = 120) -> RunResult:
+    """提取内嵌字幕轨到 .srt / .ass 文件。"""
+    argv = [FFMPEG, "-hide_banner", "-y", "-i", str(src),
+            "-map", f"0:s:{stream_index}", str(dst)]
+    return _run_one(argv, str(dst), timeout)
+
+
+def extract_speech_audio(src: str | Path, dst: str | Path,
+                         sample_rate: int = 16000, channels: int = 1,
+                         enhance: bool = False, timeout: int = 180) -> RunResult:
+    """从视频抽取适合 ASR（如 FunASR / MNN / Whisper）的单声道 16kHz PCM S16LE WAV 语音音频。"""
+    argv = [FFMPEG, "-hide_banner", "-y", "-i", str(src), "-vn"]
+    if enhance:
+        argv += ["-af", "highpass=f=80,afftdn=nf=-25"]
+    argv += ["-ac", str(channels), "-ar", str(sample_rate), "-c:a", "pcm_s16le", str(dst)]
+    return _run_one(argv, str(dst), timeout)
+
+
+

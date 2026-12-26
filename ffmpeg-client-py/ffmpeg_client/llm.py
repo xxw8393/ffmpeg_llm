@@ -412,7 +412,17 @@ class OpenAIPlanner:
         if self.base_url:
             kwargs["base_url"] = self.base_url
         cli = OpenAI(**kwargs)
-        messages: list[dict] = [{"role": "system", "content": SYSTEM_PROMPT}]
+        from pathlib import Path
+        skill_text = ""
+        for cand in (
+            Path(__file__).resolve().parents[2] / "SKILL.md",
+            Path.cwd() / "SKILL.md",
+        ):
+            if cand.is_file():
+                skill_text = cand.read_text(encoding="utf-8")
+                break
+        sys_prompt = SYSTEM_PROMPT + (f"\n\n---\n{skill_text}" if skill_text else "")
+        messages: list[dict] = [{"role": "system", "content": sys_prompt}]
         for q, a in FEWSHOTS:
             messages += [{"role": "user", "content": q},
                          {"role": "assistant", "content": json.dumps(a, ensure_ascii=False)}]

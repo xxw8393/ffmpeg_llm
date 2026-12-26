@@ -343,6 +343,19 @@ class Visualize:
 
 
 @dataclass
+class BlurRegion:
+    """隐私脱敏区域（boxblur 局部打码 或 delogo 去水印/台标）。"""
+    x: int = 0
+    y: int = 0
+    w: int = 100
+    h: int = 100
+    radius: int = 12
+    start: float | None = None
+    end: float | None = None
+    mode: str = "boxblur"       # boxblur | delogo
+
+
+@dataclass
 class Output:
     path: str = "out.mp4"
     format: str | None = None
@@ -389,6 +402,12 @@ class Output:
     metadata: dict[str, str] = field(default_factory=dict)
     chapters: str = ""                    # ffmetadata 文件
     cover: str = ""                       # 封面图（attached_pic）
+    # ---- 零依赖增强 ----
+    audio_denoise: bool = False           # 内置 afftdn 频域降噪
+    voice_enhance: bool = False           # 人声增强（highpass + afftdn + acompressor）
+    denoise_model: str = ""               # 可选：工作区内 .rnnn 模型路径，经 FFmpeg arnndn 接入
+    blur_regions: list[BlurRegion] = field(default_factory=list)
+    gif_palette: bool = True              # GIF 输出默认走 palettegen + paletteuse 高质量调色板
 
 
 @dataclass
@@ -415,6 +434,7 @@ class Plan:
     recognized: list[str] = field(default_factory=list)
     unsupported: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
+    step_id: str = ""                # 可选：Pipeline 中具名引用（如 $step_id）
 
     @property
     def all_outputs(self) -> list[Output]:
@@ -450,6 +470,7 @@ class Plan:
             o.texts = [obj(TextOverlay, x) for x in (raw.get("texts") or [])]
             o.eq = obj(EqSettings, raw["eq"]) if isinstance(raw.get("eq"), dict) else None
             o.hls = obj(HLSConfig, raw["hls"]) if isinstance(raw.get("hls"), dict) else None
+            o.blur_regions = [obj(BlurRegion, x) for x in (raw.get("blur_regions") or [])]
             return o
 
         out = parse_out(d.get("output"))
@@ -479,6 +500,7 @@ class Plan:
             recognized=list(d.get("recognized") or []),
             unsupported=list(d.get("unsupported") or []),
             warnings=list(d.get("warnings") or []),
+            step_id=str(d.get("step_id") or ""),
         )
 
 
@@ -649,6 +671,17 @@ def _validate_output(out: Output, n: int, label: str) -> None:
         raise ValueError("倒放会把整段解码进内存，请先用 duration/裁剪把时长限到 60 秒内")
     if out.two_pass and out.hwaccel:
         raise ValueError("2-pass 与硬件编码不能同时启用")
+    if out.denoise_model and not re.fullmatch(r"[A-Za-z0-9_\-./]+", out.denoise_model):
+        raise ValueError(f"{label}.denoise_model 路径不合法")
+    if out.denoise_model and (".." in out.denoise_model or out.denoise_model.startswith("/")):
+        raise ValueError(f"{label}.denoise_model 必须是工作区内的相对路径")
+    for j, br in enumerate(out.blur_regions):
+        if br.mode not in ("boxblur", "delogo"):
+            raise ValueError(f"{label}.blur_regions[{j}].mode 必须是 boxblur / delogo")
+        if br.x < 0 or br.y < 0 or br.w <= 0 or br.h <= 0:
+            raise ValueError(f"{label}.blur_regions[{j}] 坐标/宽高不合法")
+        if not (1 <= br.radius <= 100):
+            raise ValueError(f"{label}.blur_regions[{j}].radius 必须在 1~100")
 
 
 def _check_index(i: Any, n: int, label: str) -> None:

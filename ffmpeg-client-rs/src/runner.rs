@@ -326,3 +326,124 @@ pub fn verify_output(path: impl AsRef<Path>, expected: &Expected) -> Verificatio
     v
 }
 
+/// 解析 FFmpeg silencedetect stderr 输出，返回静音区间 [(start, end), ...]。
+pub fn parse_silence_intervals(stderr_text: &str, total_duration: Option<f64>) -> Vec<(f64, f64)> {
+    let mut starts = Vec::new();
+    let mut ends = Vec::new();
+    for line in stderr_text.lines() {
+        if let Some(pos) = line.find("silence_start:") {
+            let rest = line[pos + "silence_start:".len()..].trim();
+            if let Some(tok) = rest.split_whitespace().next() {
+                if let Ok(v) = tok.parse::<f64>() { starts.push(v); }
+            }
+        }
+        if let Some(pos) = line.find("silence_end:") {
+            let rest = line[pos + "silence_end:".len()..].trim();
+            if let Some(tok) = rest.split_whitespace().next() {
+                if let Ok(v) = tok.parse::<f64>() { ends.push(v); }
+            }
+        }
+    }
+    let mut out = Vec::new();
+    for (i, s) in starts.into_iter().enumerate() {
+        if i < ends.len() {
+            let e = ends[i];
+            if e > s { out.push((s, e)); }
+        } else if let Some(dur) = total_duration {
+            if dur > s { out.push((s, dur)); }
+        }
+    }
+    out
+}
+
+/// 调用 FFmpeg silencedetect 探测静音区间，零第三方依赖。
+pub fn detect_silence(path: impl AsRef<Path>, noise_db: f64, min_duration: f64) -> Vec<(f64, f64)> {
+    let p = path.as_ref();
+    if !p.is_file() { return vec![]; }
+    let info = probe(p);
+    let af = format!("silencedetect=noise={noise_db}dB:d={min_duration}");
+    let out = Command::new(ffmpeg_bin())
+        .args(["-hide_banner", "-i"])
+        .arg(p)
+        .args(["-af", &af, "-f", "null", "-"])
+        .output();
+    let out = match out { Ok(o) => o, Err(_) => return vec![] };
+    parse_silence_intervals(&String::from_utf8_lossy(&out.stderr), info.duration)
+}
+
+/// 解析 FFmpeg blackdetect stderr 输出，返回黑屏区间 [(start, end), ...]。
+pub fn parse_black_intervals(stderr_text: &str) -> Vec<(f64, f64)> {
+    let mut out = Vec::new();
+    for line in stderr_text.lines() {
+        if let (Some(sp), Some(ep)) = (line.find("black_start:"), line.find("black_end:")) {
+            let s_tok = line[sp + "black_start:".len()..].split_whitespace().next().unwrap_or("");
+            let e_tok = line[ep + "black_end:".len()..].split_whitespace().next().unwrap_or("");
+            if let (Ok(s), Ok(e)) = (s_tok.parse::<f64>(), e_tok.parse::<f64>()) {
+                if e > s { out.push((s, e)); }
+            }
+        }
+    }
+    out
+}
+
+/// 调用 FFmpeg blackdetect 探测黑屏区间，零第三方依赖。
+pub fn detect_black(path: impl AsRef<Path>, min_duration: f64, pic_th: f64) -> Vec<(f64, f64)> {
+    let p = path.as_ref();
+    if !p.is_file() { return vec![]; }
+    let vf = format!("blackdetect=d={min_duration}:pic_th={pic_th}");
+    let out = Command::new(ffmpeg_bin())
+        .args(["-hide_banner", "-i"])
+        .arg(p)
+        .args(["-vf", &vf, "-an", "-f", "null", "-"])
+        .output();
+    let out = match out { Ok(o) => o, Err(_) => return vec![] };
+    parse_black_intervals(&String::from_utf8_lossy(&out.stderr))
+}
+
+/// 提取内嵌字幕轨到 .srt / .ass 文件。
+pub fn extract_subtitles(src: impl AsRef<Path>, dst: impl AsRef<Path>, stream_index: usize) -> RunResult {
+    let argv = vec![
+        ffmpeg_bin(),
+        "-hide_banner".into(),
+        "-y".into(),
+        "-i".into(),
+        src.as_ref().to_string_lossy().to_string(),
+        "-map".into(),
+        format!("0:s:{stream_index}"),
+        dst.as_ref().to_string_lossy().to_string(),
+    ];
+    run_one(&argv, &dst.as_ref().to_string_lossy(), 120)
+}
+
+/// 从视频抽取适合 ASR（如 FunASR / MNN / Whisper）的单声道 16kHz PCM S16LE WAV 语音音频。
+pub fn extract_speech_audio(
+    src: impl AsRef<Path>,
+    dst: impl AsRef<Path>,
+    sample_rate: u32,
+    channels: u32,
+    enhance: bool,
+) -> RunResult {
+    let mut argv = vec![
+        ffmpeg_bin(),
+        "-hide_banner".into(),
+        "-y".into(),
+        "-i".into(),
+        src.as_ref().to_string_lossy().to_string(),
+        "-vn".into(),
+    ];
+    if enhance {
+        argv.push("-af".into());
+        argv.push("highpass=f=80,afftdn=nf=-25".into());
+    }
+    argv.extend([
+        "-ac".into(),
+        channels.to_string(),
+        "-ar".into(),
+        sample_rate.to_string(),
+        "-c:a".into(),
+        "pcm_s16le".into(),
+        dst.as_ref().to_string_lossy().to_string(),
+    ]);
+    run_one(&argv, &dst.as_ref().to_string_lossy(), 180)
+}
+

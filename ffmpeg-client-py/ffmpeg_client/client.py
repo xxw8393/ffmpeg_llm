@@ -367,19 +367,37 @@ class FFmpegClient:
             commands_run=len(results),
         )
 
-    def run_pipeline(self, steps: list[Plan], dry_run: bool = False) -> "PipelineResult":
+    def run_pipeline(self, steps: list[Plan], dry_run: bool = False,
+                     use_cache: bool = False) -> "PipelineResult":
         """借鉴 Concat 的多步 JSON 流程驱动：按顺序执行一组 Plan，
-        当后续步骤的 sources[0].path 为空或为 "$prev" 时，自动衔接上一步的主产物。"""
+        当后续步骤的 sources[0].path 为空、"$prev" 或 "$step_id" 时，自动衔接对应产物。"""
+        import hashlib as _hashlib
+        import json as _json
         if not steps:
             return PipelineResult(ok=False, status="error", error="pipeline 没有任何步骤")
 
         step_results: list[ChatResult] = []
         outputs: list[str] = []
+        named_outputs: dict[str, str] = {}
         prev_output = ""
+        cache_dir = self.workspace / "_cache"
 
         for idx, raw_step in enumerate(steps):
             step = Plan.from_dict(raw_step.to_dict())
             if step.sources:
+                for src in step.sources:
+                    if src.path.startswith("$") and src.path != "$prev":
+                        ref = src.path[1:]
+                        if ref not in named_outputs:
+                            return PipelineResult(
+                                ok=False,
+                                status="error",
+                                steps_completed=idx,
+                                step_results=step_results,
+                                outputs=outputs,
+                                error=f"第 {idx + 1} 步引用了未知步骤 ${ref}",
+                            )
+                        src.path = named_outputs[ref]
                 first = step.sources[0]
                 if first.path == "$prev" or (not first.path and prev_output):
                     if not prev_output:
@@ -394,6 +412,32 @@ class FFmpegClient:
                     first.path = prev_output
             elif prev_output:
                 step.sources.append(Source(path=prev_output))
+
+            cache_key = ""
+            if use_cache and not dry_run:
+                payload = _json.dumps(step.to_dict(), sort_keys=True, ensure_ascii=False)
+                cache_key = _hashlib.sha256(payload.encode("utf-8")).hexdigest()[:16]
+                cache_file = cache_dir / f"{cache_key}.json"
+                if cache_file.is_file():
+                    try:
+                        cached = _json.loads(cache_file.read_text(encoding="utf-8"))
+                        cached_out = cached.get("output_path", "")
+                        if cached_out and (self.workspace / cached_out).exists():
+                            res = ChatResult(
+                                ok=True, status="ok", plan=step,
+                                notes=step.notes or f"命中缓存 {cache_key}",
+                                recognized=step.recognized,
+                                output_path=cached_out,
+                                outputs=[cached_out],
+                            )
+                            prev_output = cached_out
+                            outputs.append(cached_out)
+                            if step.step_id:
+                                named_outputs[step.step_id] = cached_out
+                            step_results.append(res)
+                            continue
+                    except Exception:
+                        pass
 
             needs_cloud = bool(step.cloud_op) and step.backend != "local"
             common = {
@@ -436,14 +480,25 @@ class FFmpegClient:
                     outputs=outputs,
                     error=f"第 {idx + 1} 步失败：{res.error}",
                 )
+            step_out = ""
             if res.output_path:
-                prev_output = res.output_path
+                step_out = res.output_path
                 outputs.append(res.output_path)
             elif res.outputs:
-                prev_output = res.outputs[0]
+                step_out = res.outputs[0]
                 outputs.append(res.outputs[0])
             elif dry_run and step.output and step.output.path:
-                prev_output = step.output.path
+                step_out = step.output.path
+            if step_out:
+                prev_output = step_out
+                if step.step_id:
+                    named_outputs[step.step_id] = step_out
+                if use_cache and cache_key and not dry_run:
+                    cache_dir.mkdir(parents=True, exist_ok=True)
+                    (cache_dir / f"{cache_key}.json").write_text(
+                        _json.dumps({"output_path": step_out}, ensure_ascii=False),
+                        encoding="utf-8",
+                    )
             step_results.append(res)
 
         return PipelineResult(
@@ -480,6 +535,50 @@ class FFmpegClient:
                 return PipelineResult(ok=False, status="error",
                                       error=f"第 {idx + 1} 步 Plan 解析失败：{e}")
         return self.run_pipeline(steps, dry_run=dry_run)
+
+    def run_batch(self, inputs: list[str], plan_template: Plan,
+                  dry_run: bool = False, output_suffix: str = "") -> "BatchResult":
+        """批量处理模式：用同一份 Plan 模板对多个输入文件顺序渲染，汇总成功/失败。"""
+        results: list[ChatResult] = []
+        succeeded = 0
+        failed = 0
+        for item in inputs:
+            plan = Plan.from_dict(plan_template.to_dict())
+            if plan.sources:
+                plan.sources[0].path = item
+            else:
+                plan.sources.append(Source(path=item))
+            stem = Path(item).stem
+            ext = Path(plan.output.path).suffix or ".mp4"
+            plan.output.path = f"{stem}{output_suffix}{ext}"
+            try:
+                executed = self.execute(plan, dry_run=dry_run)
+                res = ChatResult(
+                    ok=executed.ok,
+                    status="ok" if executed.ok else "error",
+                    plan=plan,
+                    argv=executed.argv,
+                    command=_pretty(executed.argv) if executed.argv else "",
+                    commands=[_pretty(c) for c in executed.commands],
+                    output_path=executed.output_path,
+                    outputs=executed.outputs,
+                    stderr_tail=executed.stderr_tail,
+                    error=executed.error,
+                )
+            except Exception as e:
+                res = ChatResult(ok=False, status="error", plan=plan, error=str(e))
+            if res.ok:
+                succeeded += 1
+            else:
+                failed += 1
+            results.append(res)
+        return BatchResult(
+            ok=(failed == 0 and len(results) > 0),
+            total=len(results),
+            succeeded=succeeded,
+            failed=failed,
+            results=results,
+        )
 
 
 @dataclass
@@ -525,6 +624,28 @@ class ExecuteResult:
     stderr_tail: str = ""
     error: str = ""
     commands_run: int = 0
+
+
+@dataclass
+class BatchResult:
+    ok: bool
+    total: int = 0
+    succeeded: int = 0
+    failed: int = 0
+    results: list[ChatResult] = field(default_factory=list)
+
+    def to_dict(self) -> dict:
+        return {
+            "ok": self.ok,
+            "total": self.total,
+            "succeeded": self.succeeded,
+            "failed": self.failed,
+            "results": [{
+                "ok": r.ok, "status": r.status,
+                "command": r.command, "output_path": r.output_path,
+                "outputs": r.outputs, "error": r.error,
+            } for r in self.results],
+        }
 
 
 def _pretty(argv: list[str]) -> str:

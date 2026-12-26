@@ -16,10 +16,22 @@ def main(argv: list[str] | None = None) -> int:
         description="用自然语言驱动 FFmpeg：剪辑、混音、字幕、关键帧、多输出、HLS、格式转换",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=(
+            "常用功能示例：\n"
+            "  基础剪辑/转正:     ffmpeg-client \"画面旋转 90 度，裁剪前 10 秒\" --media in.mp4 --dry-run\n"
+            "  音频降噪/增强:     ffmpeg-client \"降噪并归一化到 -16 LUFS\" --media in.mp4 --dry-run\n"
+            "  可选 arnndn 模型:  在 Plan JSON 的 output.denoise_model 指定工作区内 .rnnn 路径\n"
+            "  隐私脱敏/去水印:   在 Plan JSON 的 output.blur_regions 配置 boxblur 或 delogo 区域\n"
+            "  高质量 GIF 导出:   ffmpeg-client \"导出为 gif\" --media in.mp4 --dry-run\n"
+            "  静默区间探测:      python -c \"from ffmpeg_client.runner import detect_silence; print(detect_silence('in.mp4'))\"\n"
+            "  查看能力清单:      ffmpeg-client --capabilities --json\n"
+            "  JSON Pipeline:     ffmpeg-client --pipeline flow.json --workspace ./ws --media in.mp4 --dry-run --json\n"
+            "  具名引用/缓存:     步骤设 step_id，后续 sources[0].path 用 \"$step_id\"；API 传 use_cache=True\n"
+            "  批量处理 (API):    client.run_batch(['a.mp4', 'b.mp4'], plan_template, dry_run=True)\n"
+            "  云端链路桩:        ffmpeg-client \"把这个视频超分增强到 1080p\" --media in.mp4 --cloud-provider mock --json\n"
+            "  stdio MCP Server:  python -m ffmpeg_client.mcp_server --workspace ./ws\n\n"
             "本地模型示例（无需 API Key，任意 OpenAI-compatible 端点均可）：\n"
             "  macOS (oMLX):      ffmpeg-client \"裁剪前 10 秒\" --media in.mp4 --base-url http://127.0.0.1:8000/v1 --model <模型名>\n"
-            "  Windows (Ollama):  ffmpeg-client \"裁剪前 10 秒\" --media in.mp4 --base-url http://127.0.0.1:11434/v1 --model qwen2.5:7b\n"
-            "  JSON Pipeline:     ffmpeg-client --pipeline flow.json --workspace ./ws --media in.mp4 --dry-run --json\n\n"
+            "  Windows (Ollama):  ffmpeg-client \"裁剪前 10 秒\" --media in.mp4 --base-url http://127.0.0.1:11434/v1 --model qwen2.5:7b\n\n"
             "环境变量：FFMPEG_LLM_BASE_URL / FFMPEG_LLM_MODEL / FFMPEG_LLM_API_KEY（兼容 OPENAI_*）"
         ),
     )

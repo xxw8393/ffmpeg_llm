@@ -541,6 +541,15 @@ def _audio_chain(plan: Plan, out: Output, label: str,
     tail = list(common)
     if out.reverse:
         tail.append("areverse")
+    if out.denoise_model:
+        tail.append(f"arnndn=m={_escape_filter_path(out.denoise_model)}")
+    if out.voice_enhance:
+        tail.append("highpass=f=80")
+        if not out.denoise_model:
+            tail.append("afftdn=nf=-25")
+        tail.append("acompressor=threshold=-18dB:ratio=3:attack=5:release=50")
+    elif out.audio_denoise and not out.denoise_model:
+        tail.append("afftdn=nf=-25")
     if out.loudnorm is not None:
         tail.append(f"loudnorm=I={_num(out.loudnorm)}:TP=-1.5:LRA=11")
         # loudnorm 固定输出 192kHz fltp，用 aformat 明确目标参数，避免
@@ -585,7 +594,10 @@ def _output_args(out: Output, fmt: str, vcodec: str, acodec: str,
 
     if fmt == "gif":
         argv += ["-c:v", "gif", "-an", "-loop", "0"]
-        warnings.append("GIF 走单遍量化，未使用 palettegen，颜色质量有限")
+        if out.gif_palette:
+            argv += ["-vf", "split[s0][s1];[s0]palettegen=stats_mode=diff[p];[s1][p]paletteuse=dither=bayer:bayer_scale=5"]
+        else:
+            warnings.append("GIF 走单遍量化，未使用 palettegen，颜色质量有限")
     elif fmt in IMAGE_FORMATS:
         argv += ["-c:v", enc]
     elif is_hw:
@@ -890,6 +902,16 @@ def compile_plan(
             parts += [f"fps={FPS}"]
             if eqf:
                 parts.append(eqf)
+            for br in out.blur_regions:
+                enable = ""
+                if br.start is not None or br.end is not None:
+                    s = _num(br.start or 0.0)
+                    cond = f"gte(t,{s})" if br.end is None else f"between(t,{s},{_num(br.end)})"
+                    enable = f":enable='{cond}'"
+                if br.mode == "delogo":
+                    parts.append(f"delogo=x={br.x}:y={br.y}:w={br.w}:h={br.h}{enable}")
+                else:
+                    parts.append(f"boxblur=luma_radius={br.radius}:luma_power=1{enable}")
             if out.frame_step > 0:
                 parts.append(f"fps=1/{_num(out.frame_step)}")
             parts.append("format=yuv420p")
