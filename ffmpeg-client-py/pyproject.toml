@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ffmpeg-client"
+version = "0.1.0"
+description = "Natural-language driven FFmpeg client: editing, audio mixing, subtitles, keyframes, HLS, multi-output transcoding and pluggable cloud backends"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = []
+
+[project.optional-dependencies]
+llm = ["openai>=1.0.0"]
+
+[project.scripts]
+ffmpeg-client = "ffmpeg_client.cli:main"
+
+[tool.setuptools]
+packages = ["ffmpeg_client"]

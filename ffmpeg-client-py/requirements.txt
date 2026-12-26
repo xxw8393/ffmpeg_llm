@@ -1,0 +1,3 @@
+# 核心零依赖（仅 Python 3.10+ 标准库 + 系统里的 ffmpeg/ffprobe）。
+# 只有使用 OpenAIPlanner 接真实 LLM 时才需要：
+# openai>=1.0.0

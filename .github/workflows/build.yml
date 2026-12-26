@@ -1,0 +1,124 @@
+name: Build ffmpeg-client (Windows / Linux / macOS)
+
+# 在 GitHub Actions 上安装 FFmpeg、跑全量 cargo test 并编译 ffmpeg-client-rs。
+# 产出：
+#   - 三端轻量单二进制：ffmpeg-client-{windows-x86_64.exe,linux-x86_64,macos-arm64}
+#   - Windows 一体包：ffmpeg-client-windows-x86_64-with-ffmpeg.zip（开箱即用）
+# 手动触发（workflow_dispatch）会上传 Artifact；打 v* tag 推送会自动发布 GitHub Release。
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            artifact: ffmpeg-client-windows-x86_64.exe
+            bin: ffmpeg-client-rs/target/release/ffmpeg-client.exe
+          - os: ubuntu-latest
+            artifact: ffmpeg-client-linux-x86_64
+            bin: ffmpeg-client-rs/target/release/ffmpeg-client
+          - os: macos-latest
+            artifact: ffmpeg-client-macos-arm64
+            bin: ffmpeg-client-rs/target/release/ffmpeg-client
+
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Install FFmpeg (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+
+      - name: Install FFmpeg (macOS)
+        if: runner.os == 'macOS'
+        run: brew install ffmpeg
+
+      - name: Download FFmpeg (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ff = "$env:RUNNER_TEMP\ffmpeg.zip"
+          Invoke-WebRequest -Uri "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip" -OutFile $ff
+          Expand-Archive -Path $ff -DestinationPath "$env:RUNNER_TEMP\ffmpeg" -Force
+          $d = Get-ChildItem "$env:RUNNER_TEMP\ffmpeg" -Directory | Select-Object -First 1
+          $binDir = Join-Path $d.FullName "bin"
+          "FFMPEG_BIN_DIR=$binDir" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          $binDir | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
+      - name: Run full tests
+        working-directory: ffmpeg-client-rs
+        run: cargo test
+
+      - name: Build release
+        working-directory: ffmpeg-client-rs
+        run: cargo build --release
+
+      - name: Collect lightweight artifact
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item "${{ matrix.bin }}" "dist/${{ matrix.artifact }}" -Force
+
+      - name: Bundle Windows all-in-one (with FFmpeg)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $bundle = "$env:RUNNER_TEMP\ffmpeg-client-win-bundle"
+          New-Item -ItemType Directory -Force -Path $bundle | Out-Null
+          Copy-Item "${{ matrix.bin }}" "$bundle\ffmpeg-client.exe" -Force
+          Copy-Item "$env:FFMPEG_BIN_DIR\ffmpeg.exe" "$bundle\" -Force
+          Copy-Item "$env:FFMPEG_BIN_DIR\ffprobe.exe" "$bundle\" -Force
+          Compress-Archive -Path "$bundle\*" -DestinationPath "dist/ffmpeg-client-windows-x86_64-with-ffmpeg.zip" -Force
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: dist/${{ matrix.artifact }}
+
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Windows'
+        with:
+          name: ffmpeg-client-windows-x86_64-with-ffmpeg
+          path: dist/ffmpeg-client-windows-x86_64-with-ffmpeg.zip
+
+  test-python:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install FFmpeg
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+
+      - name: Run Python unit tests
+        working-directory: ffmpeg-client-py
+        run: python -m unittest discover -s tests -v
+
+  release:
+    needs: [build, test-python]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true

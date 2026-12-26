@@ -1,0 +1,25 @@
+[package]
+name = "ffmpeg-client"
+version = "0.1.0"
+edition = "2021"
+description = "Natural-language driven FFmpeg client (Rust, zero crate dependencies, pluggable cloud backends)"
+license = "MIT"
+
+[[bin]]
+name = "ffmpeg-client"
+path = "src/main.rs"
+
+[lib]
+name = "ffmpeg_client"
+path = "src/lib.rs"
+
+[[example]]
+name = "demo"
+path = "examples/demo.rs"
+
+[dependencies]
+# 刻意保持零依赖：crates.io 在受限网络里不可用，
+# JSON / HTTP / CLI 全部用标准库实现（仅接 LLM 时借用系统 curl）。
+
+[profile.release]
+opt-level = 2

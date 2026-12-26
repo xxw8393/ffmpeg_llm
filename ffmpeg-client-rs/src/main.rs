@@ -1,0 +1,166 @@
+//! CLI：ffmpeg-client "画面旋转 90 度" --media a.mp4 --dry-run
+use ffmpeg_client::json::{Json, jobj};
+use ffmpeg_client::llm::{OpenAIPlanner, RulePlanner, Planner};
+use ffmpeg_client::schema::{capability_list, cloud_capability_list};
+use ffmpeg_client::client::FFmpegClient;
+use ffmpeg_client::tasks::MockCloudProvider;
+
+fn usage() {
+    println!("ffmpeg-client {} — 用自然语言驱动 FFmpeg", ffmpeg_client::VERSION);
+    println!();
+    println!("用法：ffmpeg-client <自然语言需求> [选项]");
+    println!();
+    println!("选项：");
+    println!("  --workspace <dir>    工作区目录（素材与产物都放这里，默认 ./workspace）");
+    println!("  --media <file>       登记素材文件，可重复");
+    println!("  --dry-run            只打印命令不执行");
+    println!("  --llm                用真实 LLM（读 OPENAI_API_KEY / OPENAI_BASE_URL / OPENAI_MODEL）");
+    println!("  --model <name>       模型名");
+    println!("  --base-url <url>     OpenAI-compatible 端点");
+    println!("  --api-key <key>      API Key");
+    println!("  --json               以 JSON 输出结果");
+    println!("  --capabilities       打印当前支持的能力清单并退出");
+    println!("  --pipeline <file>    按 JSON 多步流程执行（支持 {{ \"steps\": [...] }} 或 [...]）");
+    println!("  --cloud-provider <x> 云端后端：none=纯本地（默认）/ mock=本地链路桩（不联网）");
+    println!("  --backend <x>        覆盖 Plan 后端：local / cloud / auto（local 会清掉 cloud_op）");
+    println!();
+    println!("本地模型示例（无需 API Key，任意 OpenAI-compatible 端点均可）：");
+    println!("  macOS (oMLX):      ffmpeg-client \"裁剪前 10 秒\" --media in.mp4 --base-url http://127.0.0.1:8000/v1 --model <模型名>");
+    println!("  Windows (Ollama):  ffmpeg-client.exe \"裁剪前 10 秒\" --media in.mp4 --base-url http://127.0.0.1:11434/v1 --model qwen2.5:7b");
+    println!("  JSON Pipeline:     ffmpeg-client --pipeline flow.json --workspace ./ws --media in.mp4 --dry-run --json");
+    println!();
+    println!("环境变量：FFMPEG_LLM_BASE_URL / FFMPEG_LLM_MODEL / FFMPEG_LLM_API_KEY（兼容 OPENAI_*）");
+}
+
+struct Args {
+    text: String, workspace: String, media: Vec<String>, dry_run: bool,
+    llm: bool, model: Option<String>, base_url: Option<String>, api_key: Option<String>,
+    json: bool, capabilities: bool, cloud_provider: String, backend: Option<String>,
+    pipeline: Option<String>,
+}
+fn parse_args() -> Result<Args, String> {
+    let raw: Vec<String> = std::env::args().skip(1).collect();
+    let mut a = Args { text: String::new(), workspace: "./workspace".into(), media: vec![],
+        dry_run: false, llm: false, model: None, base_url: None, api_key: None,
+        json: false, capabilities: false, cloud_provider: "none".into(), backend: None,
+        pipeline: None };
+    let mut i = 0;
+    while i < raw.len() {
+        let x = &raw[i];
+        match x.as_str() {
+            "--workspace" => { i += 1; a.workspace = raw.get(i).ok_or("--workspace 缺参数")?.clone(); }
+            "--media" => { i += 1; a.media.push(raw.get(i).ok_or("--media 缺参数")?.clone()); }
+            "--model" => { i += 1; a.model = Some(raw.get(i).ok_or("--model 缺参数")?.clone()); }
+            "--base-url" => { i += 1; a.base_url = Some(raw.get(i).ok_or("--base-url 缺参数")?.clone()); }
+            "--api-key" => { i += 1; a.api_key = Some(raw.get(i).ok_or("--api-key 缺参数")?.clone()); }
+            "--cloud-provider" => { i += 1; a.cloud_provider = raw.get(i).ok_or("--cloud-provider 缺参数")?.clone(); }
+            "--backend" => { i += 1; a.backend = Some(raw.get(i).ok_or("--backend 缺参数")?.clone()); }
+            "--pipeline" => { i += 1; a.pipeline = Some(raw.get(i).ok_or("--pipeline 缺参数")?.clone()); }
+            "--dry-run" => a.dry_run = true,
+            "--llm" => a.llm = true,
+            "--json" => a.json = true,
+            "--capabilities" => a.capabilities = true,
+            "-h" | "--help" => { usage(); std::process::exit(0); }
+            s if s.starts_with('-') => return Err(format!("未知选项：{s}")),
+            _ => { if a.text.is_empty() { a.text = x.clone(); }
+                   else { a.text.push(' '); a.text.push_str(x); } }
+        }
+        i += 1;
+    }
+    Ok(a)
+}
+
+fn print_caps(as_json: bool) {
+    let caps = capability_list();
+    let cloud = cloud_capability_list();
+    if as_json {
+        println!("{}", jobj(vec![("local", caps), ("cloud", cloud)]).pretty());
+        return;
+    }
+    let arr = caps.arr();
+    println!("本机能力 {} 类：", arr.len());
+    for c in arr {
+        println!("  {:<18} {}", c.get("name").unwrap().as_str().unwrap_or(""),
+            c.get("description").unwrap().as_str().unwrap_or(""));
+    }
+    let carr = cloud.arr();
+    println!("\n云端专属能力 {} 类（需 backend=auto/cloud + provider）：", carr.len());
+    for c in carr {
+        println!("  {:<20} {}", c.get("name").unwrap().as_str().unwrap_or(""),
+            c.get("description").unwrap().as_str().unwrap_or(""));
+    }
+    println!();
+    println!("{}", concat!("明确不支持：多轨时间线工程 / 实时推流 / 运动追踪 / 集群转码 / ",
+                           "曲线动画 / AI 补帧插帧"));
+}
+
+fn main() {
+    let args = match parse_args() { Ok(a) => a, Err(e) => { eprintln!("参数错误：{e}"); std::process::exit(2); } };
+    if args.capabilities { print_caps(args.json); return; }
+    if args.text.is_empty() && args.pipeline.is_none() { usage(); std::process::exit(2); }
+
+    let planner: Box<dyn Planner> = if args.llm || args.api_key.is_some()
+        || args.model.is_some() || args.base_url.is_some() {
+        let mut p = OpenAIPlanner::from_env();
+        if let Some(m) = args.model { p.model = m; }
+        if let Some(u) = args.base_url { p.base_url = u; }
+        if let Some(k) = args.api_key { p.api_key = k; }
+        Box::new(p)
+    } else { Box::new(RulePlanner) };
+
+    let mut client = if args.cloud_provider == "mock" {
+        let ws = std::path::PathBuf::from(&args.workspace);
+        let _ = std::fs::create_dir_all(&ws);
+        let provider = Box::new(MockCloudProvider::new(&ws, 0.3));
+        FFmpegClient::with_cloud(&ws, Some(planner), provider, 0.1, 900.0)
+    } else { FFmpegClient::new(&args.workspace, Some(planner)) };
+    for m in &args.media {
+        if let Err(e) = client.add_media(m, None) {
+            eprintln!("登记素材失败：{e}"); std::process::exit(2);
+        }
+    }
+    if let Some(ref pipeline_path) = args.pipeline {
+        let content = match std::fs::read_to_string(pipeline_path) {
+            Ok(c) => c,
+            Err(e) => { eprintln!("读取 pipeline 文件失败：{e}"); std::process::exit(2); }
+        };
+        let pr = client.run_pipeline_json(&content, args.dry_run);
+        if args.json {
+            println!("{}", pr.to_json().pretty());
+        } else {
+            println!("{}", pr.summary());
+            for (i, sr) in pr.step_results.iter().enumerate() {
+                println!("  [步骤 {}] {}", i + 1, sr.summary());
+            }
+        }
+        std::process::exit(if pr.ok { 0 } else { 1 });
+    }
+    let r = client.chat_with_backend(&args.text, args.dry_run, "", args.backend.as_deref());
+
+    if args.json {
+        println!("{}", r.to_json().pretty());
+    } else {
+        println!("{}", r.summary());
+        if !r.commands.is_empty() {
+            println!("\n命令：");
+            for (i, c) in r.commands.iter().enumerate() { println!("  [{}] {}", i + 1, c); }
+        } else if !r.command.is_empty() {
+            println!("\n命令：\n{}", r.command);
+        }
+        if !r.validation.is_empty() {
+            println!("\n产物校验：");
+            for v in &r.validation {
+                let j: Json = v.to_json();
+                println!("  {}: {:?}s {:?} issues={:?}",
+                    j.get("path").unwrap().as_str().unwrap_or(""),
+                    j.get("duration_s").unwrap().as_f64(),
+                    j.get("resolution").unwrap().as_str(),
+                    v.issues);
+            }
+        }
+        if !r.stderr_tail.is_empty() && !r.ok {
+            println!("\nFFmpeg 日志尾部：\n{}", r.stderr_tail);
+        }
+    }
+    std::process::exit(if r.ok { 0 } else { 1 });
+}
