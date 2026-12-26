@@ -34,6 +34,20 @@ def main() -> int:
         print("  pip install funasr modelscope torch onnx")
         return 1
 
+    import os
+    os.environ.setdefault("TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD", "1")
+    try:
+        import torch
+        _orig_load = torch.load
+
+        def _compat_load(*a, **kw):
+            kw.setdefault("weights_only", False)
+            return _orig_load(*a, **kw)
+
+        torch.load = _compat_load
+    except ImportError:
+        pass
+
     print(f"Loading model: {args.model}")
     model = AutoModel(model=args.model)
     export_dir = model.export(type="onnx", quantize=args.quantize, output_dir=str(out_dir))
