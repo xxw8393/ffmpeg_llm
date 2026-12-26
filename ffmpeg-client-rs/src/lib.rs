@@ -7,6 +7,9 @@ pub mod compiler;
 pub mod llm;
 pub mod client;
 pub mod tasks;
+pub mod mcp;
+pub mod subtitle;
+pub mod workflows;
 
 pub use client::{FFmpegClient, ChatResult, ExecuteResult, PipelineResult};
 pub use compiler::{compile_plan, CompileResult, check_custom_filtergraph, check_expr,
@@ -17,7 +20,9 @@ pub use json::{Json, parse, extract_object, jobj, jarr, jstr, jnum, jint,
 pub use llm::{Planner, RulePlanner, OpenAIPlanner, planner_from_env};
 pub use runner::{probe, keyframe_times, verify_output, MediaInfo, Verification,
                  Expected, available_encoders, hw_encoder_usable, pretty_argv,
-                 ffmpeg_bin, ffprobe_bin};
+                 ffmpeg_bin, ffprobe_bin, parse_silence_intervals, detect_silence,
+                 parse_black_intervals, detect_black, extract_subtitles,
+                 extract_speech_audio};
 pub use schema::*;
 pub use tasks::{CloudProvider, MockCloudProvider, TaskRunner, TaskRecord,
                 task_inputs, task_output, TASK_STATES};

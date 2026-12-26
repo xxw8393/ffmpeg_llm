@@ -97,18 +97,26 @@ description: 用自然语言驱动 FFmpeg（Python / Rust 双版对等、零新�
 }
 ```
 
-## 4. 常用 CLI / MCP 命令
+## 4. 常用 CLI / MCP 命令（Rust 主力版）
 ```bash
-# 查看机器可读能力清单（适合动态注入 system prompt）
+# 查看机器可读能力清单
 ffmpeg-client --capabilities --json
 
-# 本地无 Key 模型（Ollama / oMLX / LM Studio）
+# 本地无 Key 模型（Ollama / oMLX / LM Studio，Rust 版编译期自动内嵌 SKILL.md）
 ffmpeg-client "降噪并归一化到 -16 LUFS" --media in.mp4 \
   --base-url http://127.0.0.1:11434/v1 --model qwen2.5:7b --dry-run
 
 # 执行多步 Pipeline
 ffmpeg-client --pipeline flow.json --workspace ./ws --media raw.mp4 --dry-run --json
 
-# 启动零依赖 stdio MCP Server（Python）
+# 启动零依赖 stdio MCP Server（Rust 主力版 / Python 对等版）
+ffmpeg-client --mcp --workspace ./ws
 python -m ffmpeg_client.mcp_server --workspace ./ws
 ```
+
+## 5. 新增模块速查（零新增依赖）
+- **ASR 语音抽取**：`extract_speech_audio`（16kHz 单声道 PCM S16LE WAV，可选 `enhance` 预降噪）
+- **静音 / 黑屏检测**：`detect_silence` / `detect_black`
+- **字幕工具**：`extract_subtitles`、`subtitle::format_bilingual_srt`（Python 另含本地模型 `translate_srt`）
+- **工作流预设**：`workflows::apply_social_preset`（`douyin`/`xiaohongshu`/`bilibili`/`youtube`）、`compute_trim_bounds`、`build_ffmetadata_chapters`
+- **多模态与自愈（Python）**：`vision.py`（水印定位 / 封面选帧 / 视觉质检 / 风格分析）、`workflows.heal_plan_with_llm`、`asr_provider.SubprocessAsrProvider`

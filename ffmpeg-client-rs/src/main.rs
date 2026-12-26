@@ -21,6 +21,7 @@ fn usage() {
     println!("  --json               以 JSON 输出结果");
     println!("  --capabilities       打印当前支持的能力清单并退出");
     println!("  --pipeline <file>    按 JSON 多步流程执行（支持 {{ \"steps\": [...] }} 或 [...]）");
+    println!("  --mcp                启动零依赖 stdio JSON-RPC MCP Server");
     println!("  --cloud-provider <x> 云端后端：none=纯本地（默认）/ mock=本地链路桩（不联网）");
     println!("  --backend <x>        覆盖 Plan 后端：local / cloud / auto（local 会清掉 cloud_op）");
     println!();
@@ -28,12 +29,16 @@ fn usage() {
     println!("  基础剪辑/转正:     ffmpeg-client \"画面旋转 90 度，裁剪前 10 秒\" --media in.mp4 --dry-run");
     println!("  音频降噪/增强:     ffmpeg-client \"降噪并归一化到 -16 LUFS\" --media in.mp4 --dry-run");
     println!("  高质量 GIF 导出:   ffmpeg-client \"导出为 gif\" --media in.mp4 --dry-run");
-    println!("  静默区间探测:      库 API 调用 ffmpeg_client::runner::detect_silence(\"in.mp4\", -35.0, 0.5)");
+    println!("  静默/黑屏探测:     库 API 调用 detect_silence / detect_black");
+    println!("  ASR 语音抽取:      库 API 调用 extract_speech_audio(\"in.mp4\", \"speech.wav\", 16000, 1, true)");
+    println!("  字幕提取/双语:     库 API 调用 extract_subtitles / subtitle::format_bilingual_srt");
+    println!("  社媒预设/章节:     库 API 调用 workflows::apply_social_preset / build_ffmetadata_chapters");
     println!("  查看能力清单:      ffmpeg-client --capabilities --json");
     println!("  JSON Pipeline:     ffmpeg-client --pipeline flow.json --workspace ./ws --media in.mp4 --dry-run --json");
+    println!("  stdio MCP Server:  ffmpeg-client --mcp --workspace ./ws");
     println!("  云端链路桩:        ffmpeg-client \"把这个视频超分增强到 1080p\" --media in.mp4 --cloud-provider mock --json");
     println!();
-    println!("本地模型示例（无需 API Key，任意 OpenAI-compatible 端点均可）：");
+    println!("本地模型示例（无需 API Key，自动内嵌 SKILL.md）：");
     println!("  macOS (oMLX):      ffmpeg-client \"裁剪前 10 秒\" --media in.mp4 --base-url http://127.0.0.1:8000/v1 --model <模型名>");
     println!("  Windows (Ollama):  ffmpeg-client.exe \"裁剪前 10 秒\" --media in.mp4 --base-url http://127.0.0.1:11434/v1 --model qwen2.5:7b");
     println!();
@@ -43,14 +48,14 @@ fn usage() {
 struct Args {
     text: String, workspace: String, media: Vec<String>, dry_run: bool,
     llm: bool, model: Option<String>, base_url: Option<String>, api_key: Option<String>,
-    json: bool, capabilities: bool, cloud_provider: String, backend: Option<String>,
+    json: bool, capabilities: bool, mcp: bool, cloud_provider: String, backend: Option<String>,
     pipeline: Option<String>,
 }
 fn parse_args() -> Result<Args, String> {
     let raw: Vec<String> = std::env::args().skip(1).collect();
     let mut a = Args { text: String::new(), workspace: "./workspace".into(), media: vec![],
         dry_run: false, llm: false, model: None, base_url: None, api_key: None,
-        json: false, capabilities: false, cloud_provider: "none".into(), backend: None,
+        json: false, capabilities: false, mcp: false, cloud_provider: "none".into(), backend: None,
         pipeline: None };
     let mut i = 0;
     while i < raw.len() {
@@ -68,6 +73,7 @@ fn parse_args() -> Result<Args, String> {
             "--llm" => a.llm = true,
             "--json" => a.json = true,
             "--capabilities" => a.capabilities = true,
+            "--mcp" => a.mcp = true,
             "-h" | "--help" => { usage(); std::process::exit(0); }
             s if s.starts_with('-') => return Err(format!("未知选项：{s}")),
             _ => { if a.text.is_empty() { a.text = x.clone(); }
@@ -105,6 +111,13 @@ fn print_caps(as_json: bool) {
 fn main() {
     let args = match parse_args() { Ok(a) => a, Err(e) => { eprintln!("参数错误：{e}"); std::process::exit(2); } };
     if args.capabilities { print_caps(args.json); return; }
+    if args.mcp {
+        if let Err(e) = ffmpeg_client::mcp::serve_stdio(&args.workspace) {
+            eprintln!("MCP 服务失败：{e}");
+            std::process::exit(1);
+        }
+        return;
+    }
     if args.text.is_empty() && args.pipeline.is_none() { usage(); std::process::exit(2); }
 
     let planner: Box<dyn Planner> = if args.llm || args.api_key.is_some()
