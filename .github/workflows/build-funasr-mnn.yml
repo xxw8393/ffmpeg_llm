@@ -1,0 +1,73 @@
+name: Convert FunASR to MNN & Build
+
+on:
+  workflow_dispatch:
+    inputs:
+      model:
+        description: 'FunASR model ID'
+        required: true
+        default: 'iic/speech_paraformer-large_asr_nat-zh-cn-16k-common-vocab8404-pytorch'
+        type: choice
+        options:
+          - iic/speech_paraformer-large_asr_nat-zh-cn-16k-common-vocab8404-pytorch
+          - iic/SenseVoiceSmall
+      quant:
+        description: 'MNN quantization mode'
+        required: true
+        default: 'weight-quant-8'
+        type: choice
+        options:
+          - fp16
+          - weight-quant-8
+          - none
+
+jobs:
+  convert:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install conversion dependencies (isolated CI runner)
+        run: |
+          python -m pip install --upgrade pip
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install funasr modelscope onnx MNN
+
+      - name: Export FunASR model to ONNX
+        working-directory: funasr-mnn
+        run: |
+          python scripts/export_funasr_onnx.py \
+            --model "${{ inputs.model }}" \
+            --out ./onnx
+
+      - name: Convert ONNX to MNN
+        working-directory: funasr-mnn
+        run: |
+          EXTRA=""
+          if [ "${{ inputs.quant }}" = "fp16" ]; then
+            EXTRA="--fp16"
+          elif [ "${{ inputs.quant }}" = "weight-quant-8" ]; then
+            EXTRA="--weight-quant-bits 8"
+          fi
+          bash scripts/convert_to_mnn.sh ./onnx ./models $EXTRA
+          echo "### Model sizes (${{ inputs.quant }})" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          ls -lh ./onnx ./models >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Build funasr-mnn CLI scaffold
+        working-directory: funasr-mnn
+        run: |
+          cmake -S . -B build
+          cmake --build build -j
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: funasr-mnn-${{ inputs.quant }}
+          path: |
+            funasr-mnn/models/*.mnn
+            funasr-mnn/build/funasr-mnn
