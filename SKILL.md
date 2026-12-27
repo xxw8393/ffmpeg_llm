@@ -124,3 +124,16 @@ python -m ffmpeg_client.mcp_server --workspace ./ws
 - **字幕工具**：`extract_subtitles`、`format_bilingual_srt`、`wrap_subtitle_text`、`to_vtt`、`to_ass`（Python 另含本地模型 `translate_srt`）
 - **工作流预设 / 模板 / EDL**：`apply_social_preset`（`douyin`/`xiaohongshu`/`bilibili`/`youtube`）、`compute_trim_bounds`、`build_ffmetadata_chapters`、`render_output_template`、`render_pipeline_template`、`export_edl`（CMX 3600）
 - **多模态与自愈（Python）**：`vision.py`（水印定位 / 封面选帧 / 视觉质检 / 风格分析 / 主语言预判）、`workflows.heal_plan_with_llm`
+
+## 6. 持久化配置（一次设置、持续生效直到再次修改）
+配置文件固定保存在 `<workspace>/config.json`。当用户说「以后默认导出抖音竖屏 / 默认响度 -16 / 本地模型改成 ollama qwen2.5:7b」时，只需输出**部分 JSON patch** 交给 `--set-config` 即可，未提及的字段会保留原值：
+
+```bash
+# 增量更新配置
+ffmpeg-client --set-config '{"llm_base_url":"http://127.0.0.1:11434/v1","llm_model":"qwen2.5:7b","default_preset":"douyin","default_loudnorm":-16}' --workspace ./ws
+
+# 查看当前配置
+ffmpeg-client --config --workspace ./ws
+```
+
+可配置字段：`llm_base_url`、`llm_model`、`llm_api_key`、`asr_bin`、`asr_model_dir`、`asr_language`、`default_preset`（`douyin`/`xiaohongshu`/`bilibili`/`youtube`）、`default_loudnorm`、`default_subtitle_font`、`ffmpeg_bin`、`ffprobe_bin`、`denoise_model`。
