@@ -27,6 +27,9 @@ def main(argv: list[str] | None = None) -> int:
             "  JSON Pipeline:     ffmpeg-client --pipeline flow.json --workspace ./ws --media in.mp4 --dry-run --json\n"
             "  具名引用/缓存:     步骤设 step_id，后续 sources[0].path 用 \"$step_id\"；API 传 use_cache=True\n"
             "  批量处理 (API):    client.run_batch(['a.mp4', 'b.mp4'], plan_template, dry_run=True)\n"
+            "  字幕折行/VTT/ASS:  subtitle.{wrap_subtitle_text,to_vtt,to_ass}\n"
+            "  跳剪/模板/EDL:     workflows.{compute_keep_segments_with_margin,render_output_template,export_edl}\n"
+            "  环境体检:          ffmpeg-client --doctor --json\n"
             "  云端链路桩:        ffmpeg-client \"把这个视频超分增强到 1080p\" --media in.mp4 --cloud-provider mock --json\n"
             "  stdio MCP Server:  python -m ffmpeg_client.mcp_server --workspace ./ws\n\n"
             "本地模型示例（无需 API Key，任意 OpenAI-compatible 端点均可）：\n"
@@ -45,12 +48,17 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--api-key", default=None, help="API Key")
     ap.add_argument("--json", action="store_true", help="以 JSON 输出结果")
     ap.add_argument("--capabilities", action="store_true", help="打印当前支持的能力清单并退出")
+    ap.add_argument("--doctor", action="store_true", help="一键体检（ffmpeg/ffprobe、编码器、滤镜、funasr-mnn）")
     ap.add_argument("--pipeline", default=None, help='按 JSON 多步流程执行（支持 { "steps": [...] } 或 [...]）')
     ap.add_argument("--cloud-provider", choices=("none", "mock"), default="none",
                     help="云端后端：none=纯本地（默认），mock=本地链路桩（不联网）")
     ap.add_argument("--backend", choices=("local", "cloud", "auto"), default=None,
                     help="覆盖 Plan 的后端选择；local 会连带清掉 cloud_op")
     args = ap.parse_args(argv)
+
+    if args.doctor:
+        from .doctor import run_doctor
+        return run_doctor(as_json=args.json)
 
     if args.capabilities:
         from .schema import cloud_capability_list

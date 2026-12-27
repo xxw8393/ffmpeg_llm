@@ -99,6 +99,9 @@ description: 用自然语言驱动 FFmpeg（Python / Rust 双版对等、零新�
 
 ## 4. 常用 CLI / MCP 命令（Rust 主力版）
 ```bash
+# 环境一键体检（ffmpeg/ffprobe、编码器、滤镜、funasr-mnn）
+ffmpeg-client --doctor --json
+
 # 查看机器可读能力清单
 ffmpeg-client --capabilities --json
 
@@ -114,9 +117,10 @@ ffmpeg-client --mcp --workspace ./ws
 python -m ffmpeg_client.mcp_server --workspace ./ws
 ```
 
-## 5. 新增模块速查（零新增依赖）
-- **ASR 语音抽取**：`extract_speech_audio`（16kHz 单声道 PCM S16LE WAV，可选 `enhance` 预降噪）
-- **静音 / 黑屏检测**：`detect_silence` / `detect_black`
-- **字幕工具**：`extract_subtitles`、`subtitle::format_bilingual_srt`（Python 另含本地模型 `translate_srt`）
-- **工作流预设**：`workflows::apply_social_preset`（`douyin`/`xiaohongshu`/`bilibili`/`youtube`）、`compute_trim_bounds`、`build_ffmetadata_chapters`
-- **多模态与自愈（Python）**：`vision.py`（水印定位 / 封面选帧 / 视觉质检 / 风格分析）、`workflows.heal_plan_with_llm`、`asr_provider.SubprocessAsrProvider`
+## 5. 新增模块速查（双版对等、零新增依赖）
+- **环境体检 & 报错诊断**：`--doctor`（`doctor.rs` / `doctor.py`）、`diagnose_ffmpeg_error`
+- **ASR 语音抽取 & 适配器**：`extract_speech_audio`（16kHz 单声道 PCM S16LE WAV，可选 `enhance` 预降噪）、`asr.rs`（`LocalAsrConfig`）/ `asr_provider.py`（`SubprocessAsrProvider`）
+- **静音 / 黑屏检测 & 跳剪**：`detect_silence` / `detect_black`、`compute_keep_segments_with_margin`（带缓冲与最小片段合并）
+- **字幕工具**：`extract_subtitles`、`format_bilingual_srt`、`wrap_subtitle_text`、`to_vtt`、`to_ass`（Python 另含本地模型 `translate_srt`）
+- **工作流预设 / 模板 / EDL**：`apply_social_preset`（`douyin`/`xiaohongshu`/`bilibili`/`youtube`）、`compute_trim_bounds`、`build_ffmetadata_chapters`、`render_output_template`、`render_pipeline_template`、`export_edl`（CMX 3600）
+- **多模态与自愈（Python）**：`vision.py`（水印定位 / 封面选帧 / 视觉质检 / 风格分析 / 主语言预判）、`workflows.heal_plan_with_llm`

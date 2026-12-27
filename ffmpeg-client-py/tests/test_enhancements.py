@@ -211,6 +211,40 @@ class ZeroDepEnhancementTests(unittest.TestCase):
         self.assertEqual((segs[0].start, segs[0].duration), (1.0, 4.0))
         self.assertEqual((segs[1].start, segs[1].duration), (8.0, 4.0))
 
+    def test_parity_doctor_templates_edl_and_subtitles(self):
+        from ffmpeg_client.doctor import doctor_report
+        from ffmpeg_client.subtitle import parse_srt, to_ass, to_vtt, wrap_subtitle_text
+        from ffmpeg_client.workflows import (
+            compute_keep_segments_with_margin,
+            export_edl,
+            render_output_template,
+            render_pipeline_template,
+        )
+
+        rep = doctor_report()
+        self.assertIn("encoders", rep)
+        self.assertIn("filters", rep)
+        self.assertIn("funasr_mnn", rep)
+
+        keeps = compute_keep_segments_with_margin(20.0, [(5.0, 10.0)], margin=0.1, min_segment=0.5)
+        self.assertEqual(keeps, [(0.0, 5.1), (9.9, 20.0)])
+
+        self.assertEqual(
+            render_output_template("{stem}_{preset}_{height}p.{ext}",
+                                   {"stem": "demo", "preset": "douyin", "height": "1920", "ext": "mp4"}),
+            "demo_douyin_1920p.mp4",
+        )
+        self.assertEqual(render_pipeline_template('{"path":"{{input}}"}', {"input": "a.mp4"}), '{"path":"a.mp4"}')
+
+        edl = export_edl([(0.0, 5.0), (10.0, 15.0)], title="Demo", fps=30)
+        self.assertIn("TITLE: Demo", edl)
+        self.assertIn("001  AX       V     C", edl)
+
+        self.assertEqual(wrap_subtitle_text("一二三四五六七八", 4), "一二三四\n五六七八")
+        cues = parse_srt("1\n00:00:00,000 --> 00:00:02,000\nHello\n")
+        self.assertTrue(to_vtt(cues).startswith("WEBVTT\n"))
+        self.assertIn("[Script Info]", to_ass(cues, title="Demo"))
+
 
 if __name__ == "__main__":
     unittest.main()

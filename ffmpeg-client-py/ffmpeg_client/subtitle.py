@@ -139,3 +139,59 @@ def format_bilingual_srt(src_srt: str, translated_srt: str) -> str:
         merged.append(SrtCue(index=sc.index, start=sc.start, end=sc.end, text=text))
     return format_srt(merged)
 
+
+def wrap_subtitle_text(text: str, max_chars: int = 16) -> str:
+    """借鉴 VideoLingo：按字符数自动折行，避免手机竖屏字幕挤成一团。"""
+    if max_chars <= 0:
+        return text
+    lines: list[str] = []
+    for raw_line in text.splitlines():
+        if len(raw_line) <= max_chars:
+            lines.append(raw_line)
+        else:
+            for i in range(0, len(raw_line), max_chars):
+                lines.append(raw_line[i:i + max_chars])
+    return "\n".join(lines)
+
+
+def to_vtt(cues: list[SrtCue]) -> str:
+    """导出 WebVTT (.vtt) 字幕格式。"""
+    out = ["WEBVTT", ""]
+    for c in cues:
+        out.append(f"{c.start.replace(',', '.')} --> {c.end.replace(',', '.')}")
+        out.append(c.text)
+        out.append("")
+    return "\n".join(out)
+
+
+def _srt_time_to_ass(ts: str) -> str:
+    norm = ts.replace(",", ".")
+    h, m, s_ms = norm.split(":")
+    s, _, ms = s_ms.partition(".")
+    cs = (ms + "00")[:2]
+    return f"{int(h)}:{m}:{s}.{cs}"
+
+
+def to_ass(cues: list[SrtCue], title: str = "ffmpeg_client",
+           font_name: str = "Microsoft YaHei", font_size: int = 48) -> str:
+    """导出带描边/阴影样式预设的 ASS (.ass) 字幕格式。"""
+    lines = [
+        "[Script Info]",
+        f"Title: {title}",
+        "ScriptType: v4.00+",
+        "PlayResX: 1080",
+        "PlayResY: 1920",
+        "",
+        "[V4+ Styles]",
+        "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
+        f"Style: Default,{font_name},{font_size},&H00FFFFFF,&H0000FFFF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,3,1,2,40,40,80,1",
+        "",
+        "[Events]",
+        "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
+    ]
+    for c in cues:
+        text = c.text.replace("\n", r"\N")
+        lines.append(f"Dialogue: 0,{_srt_time_to_ass(c.start)},{_srt_time_to_ass(c.end)},Default,,0,0,0,,{text}")
+    return "\n".join(lines) + "\n"
+
+

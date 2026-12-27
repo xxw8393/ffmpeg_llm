@@ -151,3 +151,88 @@ def heal_plan_with_llm(plan: Plan, stderr_tail: str, base_url: str, model: str,
     raw = str(data["choices"][0]["message"]["content"]).strip()
     cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw, flags=re.I)
     return Plan.from_dict(json.loads(cleaned))
+
+
+def compute_keep_segments_with_margin(
+    duration: float,
+    silence_intervals: list[tuple[float, float]],
+    margin: float = 0.1,
+    min_segment: float = 0.5,
+) -> list[tuple[float, float]]:
+    """借鉴 auto-editor：将静音区间转为带前后缓冲的保留片段，并合并过短碎片段。"""
+    total = max(0.0, float(duration))
+    if total == 0.0:
+        return []
+    sil = []
+    for s, e in silence_intervals:
+        ns = max(0.0, s + margin)
+        ne = min(total, e - margin)
+        if ne > ns:
+            sil.append((ns, ne))
+    sil.sort()
+
+    keeps: list[tuple[float, float]] = []
+    cur = 0.0
+    for s, e in sil:
+        if s > cur:
+            keeps.append((cur, s))
+        cur = max(cur, e)
+    if cur < total:
+        keeps.append((cur, total))
+
+    merged: list[tuple[float, float]] = []
+    for s, e in keeps:
+        if e - s < min_segment:
+            if merged:
+                merged[-1] = (merged[-1][0], round(e, 3))
+        else:
+            merged.append((round(s, 3), round(e, 3)))
+    return merged
+
+
+def render_output_template(template: str, vars_map: dict[str, str]) -> str:
+    """借鉴 yt-dlp：渲染输出文件名模板，例如 '{stem}_{preset}_{height}p.{ext}'。"""
+    out = template
+    for k, v in vars_map.items():
+        out = out.replace("{" + k + "}", str(v))
+    return out
+
+
+def render_pipeline_template(pipeline_json: str, vars_map: dict[str, str]) -> str:
+    """借鉴 Editly / Remotion：替换 JSON Pipeline 中的 {{var}} 模板变量。"""
+    out = pipeline_json
+    for k, v in vars_map.items():
+        out = out.replace("{{" + k + "}}", str(v))
+    return out
+
+
+def _secs_to_tc(secs: float, fps: int = 30) -> str:
+    f = max(1, int(fps))
+    total_frames = int(round(max(0.0, secs) * f))
+    frames = total_frames % f
+    total_s = total_frames // f
+    s = total_s % 60
+    m = (total_s // 60) % 60
+    h = total_s // 3600
+    return f"{h:02d}:{m:02d}:{s:02d}:{frames:02d}"
+
+
+def export_edl(segments: list[tuple[float, float]], title: str = "ffmpeg_client", fps: int = 30) -> str:
+    """导出标准 CMX 3600 EDL 时间线，可直接导入 DaVinci Resolve / Premiere Pro 微调。"""
+    lines = [
+        f"TITLE: {title or 'ffmpeg_client'}",
+        "FCM: NON-DROP FRAME",
+        "",
+    ]
+    rec_cur = 0.0
+    for i, (s, e) in enumerate(segments, 1):
+        dur = max(0.0, e - s)
+        rec_end = rec_cur + dur
+        lines.append(
+            f"{i:03d}  AX       V     C        "
+            f"{_secs_to_tc(s, fps)} {_secs_to_tc(e, fps)} "
+            f"{_secs_to_tc(rec_cur, fps)} {_secs_to_tc(rec_end, fps)}"
+        )
+        rec_cur = rec_end
+    return "\n".join(lines) + "\n"
+
