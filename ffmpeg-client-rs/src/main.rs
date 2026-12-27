@@ -20,6 +20,7 @@ fn usage() {
     println!("  --api-key <key>      API Key");
     println!("  --json               以 JSON 输出结果");
     println!("  --capabilities       打印当前支持的能力清单并退出");
+    println!("  --doctor             一键体检（ffmpeg/ffprobe、编码器、滤镜、funasr-mnn）");
     println!("  --pipeline <file>    按 JSON 多步流程执行（支持 {{ \"steps\": [...] }} 或 [...]）");
     println!("  --mcp                启动零依赖 stdio JSON-RPC MCP Server");
     println!("  --cloud-provider <x> 云端后端：none=纯本地（默认）/ mock=本地链路桩（不联网）");
@@ -31,8 +32,9 @@ fn usage() {
     println!("  高质量 GIF 导出:   ffmpeg-client \"导出为 gif\" --media in.mp4 --dry-run");
     println!("  静默/黑屏探测:     库 API 调用 detect_silence / detect_black");
     println!("  ASR 语音抽取:      库 API 调用 extract_speech_audio(\"in.mp4\", \"speech.wav\", 16000, 1, true)");
-    println!("  字幕提取/双语:     库 API 调用 extract_subtitles / subtitle::format_bilingual_srt");
-    println!("  社媒预设/章节:     库 API 调用 workflows::apply_social_preset / build_ffmetadata_chapters");
+    println!("  字幕提取/双语/ASS: 库 API 调用 extract_subtitles / subtitle::{{format_bilingual_srt,to_vtt,to_ass}}");
+    println!("  社媒预设/EDL/模板: 库 API 调用 workflows::{{apply_social_preset,export_edl,render_output_template}}");
+    println!("  环境体检:          ffmpeg-client --doctor --json");
     println!("  查看能力清单:      ffmpeg-client --capabilities --json");
     println!("  JSON Pipeline:     ffmpeg-client --pipeline flow.json --workspace ./ws --media in.mp4 --dry-run --json");
     println!("  stdio MCP Server:  ffmpeg-client --mcp --workspace ./ws");
@@ -48,14 +50,14 @@ fn usage() {
 struct Args {
     text: String, workspace: String, media: Vec<String>, dry_run: bool,
     llm: bool, model: Option<String>, base_url: Option<String>, api_key: Option<String>,
-    json: bool, capabilities: bool, mcp: bool, cloud_provider: String, backend: Option<String>,
+    json: bool, capabilities: bool, doctor: bool, mcp: bool, cloud_provider: String, backend: Option<String>,
     pipeline: Option<String>,
 }
 fn parse_args() -> Result<Args, String> {
     let raw: Vec<String> = std::env::args().skip(1).collect();
     let mut a = Args { text: String::new(), workspace: "./workspace".into(), media: vec![],
         dry_run: false, llm: false, model: None, base_url: None, api_key: None,
-        json: false, capabilities: false, mcp: false, cloud_provider: "none".into(), backend: None,
+        json: false, capabilities: false, doctor: false, mcp: false, cloud_provider: "none".into(), backend: None,
         pipeline: None };
     let mut i = 0;
     while i < raw.len() {
@@ -73,6 +75,7 @@ fn parse_args() -> Result<Args, String> {
             "--llm" => a.llm = true,
             "--json" => a.json = true,
             "--capabilities" => a.capabilities = true,
+            "--doctor" => a.doctor = true,
             "--mcp" => a.mcp = true,
             "-h" | "--help" => { usage(); std::process::exit(0); }
             s if s.starts_with('-') => return Err(format!("未知选项：{s}")),
@@ -111,6 +114,7 @@ fn print_caps(as_json: bool) {
 fn main() {
     let args = match parse_args() { Ok(a) => a, Err(e) => { eprintln!("参数错误：{e}"); std::process::exit(2); } };
     if args.capabilities { print_caps(args.json); return; }
+    if args.doctor { ffmpeg_client::doctor::run_doctor(args.json); return; }
     if args.mcp {
         if let Err(e) = ffmpeg_client::mcp::serve_stdio(&args.workspace) {
             eprintln!("MCP 服务失败：{e}");

@@ -113,3 +113,127 @@ pub fn resolve_asr_language<'a>(lang: &'a str, confidence: f64, min_confidence: 
         trimmed
     }
 }
+
+/// 借鉴 auto-editor：将静音区间转为带前后 `margin` 缓冲的保留片段，并合并过短碎片段。
+pub fn compute_keep_segments_with_margin(
+    duration: f64,
+    silence_intervals: &[(f64, f64)],
+    margin: f64,
+    min_segment: f64,
+) -> Vec<(f64, f64)> {
+    let total = duration.max(0.0);
+    if total == 0.0 {
+        return vec![];
+    }
+    let mut sil: Vec<(f64, f64)> = silence_intervals
+        .iter()
+        .filter_map(|&(s, e)| {
+            let ns = (s + margin).max(0.0);
+            let ne = (e - margin).min(total);
+            if ne > ns { Some((ns, ne)) } else { None }
+        })
+        .collect();
+    sil.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+
+    let mut keeps = Vec::new();
+    let mut cur = 0.0_f64;
+    for (s, e) in sil {
+        if s > cur {
+            keeps.push((cur, s));
+        }
+        cur = cur.max(e);
+    }
+    if cur < total {
+        keeps.push((cur, total));
+    }
+
+    // 合并/过滤过短片段
+    let mut merged: Vec<(f64, f64)> = Vec::new();
+    for (s, e) in keeps {
+        if e - s < min_segment {
+            if let Some(last) = merged.last_mut() {
+                last.1 = e;
+            }
+        } else {
+            merged.push(((s * 1000.0).round() / 1000.0, (e * 1000.0).round() / 1000.0));
+        }
+    }
+    merged
+}
+
+/// 借鉴 yt-dlp：渲染输出文件名模板，例如 `"{stem}_{preset}_{height}p.{ext}"`。
+pub fn render_output_template(template: &str, vars: &[(&str, &str)]) -> String {
+    let mut out = template.to_string();
+    for &(k, v) in vars {
+        out = out.replace(&format!("{{{k}}}"), v);
+    }
+    out
+}
+
+/// 借鉴 Editly / Remotion：替换 JSON Pipeline 中的 `{{var}}` 模板变量。
+pub fn render_pipeline_template(pipeline_json: &str, vars: &[(&str, &str)]) -> String {
+    let mut out = pipeline_json.to_string();
+    for &(k, v) in vars {
+        out = out.replace(&format!("{{{{{k}}}}}"), v);
+    }
+    out
+}
+
+fn secs_to_tc(secs: f64, fps: u32) -> String {
+    let f = fps.max(1) as f64;
+    let total_frames = (secs.max(0.0) * f).round() as u64;
+    let frames = total_frames % (fps.max(1) as u64);
+    let total_s = total_frames / (fps.max(1) as u64);
+    let s = total_s % 60;
+    let m = (total_s / 60) % 60;
+    let h = total_s / 3600;
+    format!("{h:02}:{m:02}:{s:02}:{frames:02}")
+}
+
+/// 导出标准 CMX 3600 EDL 时间线，可直接导入 DaVinci Resolve / Premiere Pro 微调。
+pub fn export_edl(segments: &[(f64, f64)], title: &str, fps: u32) -> String {
+    let mut lines = vec![
+        format!("TITLE: {}", if title.is_empty() { "ffmpeg_client" } else { title }),
+        "FCM: NON-DROP FRAME".to_string(),
+        String::new(),
+    ];
+    let mut rec_cur = 0.0_f64;
+    for (i, &(s, e)) in segments.iter().enumerate() {
+        let dur = (e - s).max(0.0);
+        let rec_end = rec_cur + dur;
+        lines.push(format!(
+            "{:03}  AX       V     C        {} {} {} {}",
+            i + 1,
+            secs_to_tc(s, fps),
+            secs_to_tc(e, fps),
+            secs_to_tc(rec_cur, fps),
+            secs_to_tc(rec_end, fps),
+        ));
+        rec_cur = rec_end;
+    }
+    format!("{}\n", lines.join("\n"))
+}
+
+#[cfg(test)]
+mod extra_tests {
+    use super::*;
+
+    #[test]
+    fn jump_cut_templates_and_edl() {
+        let keeps = compute_keep_segments_with_margin(20.0, &[(5.0, 10.0)], 0.1, 0.5);
+        assert_eq!(keeps, vec![(0.0, 5.1), (9.9, 20.0)]);
+
+        let name = render_output_template("{stem}_{preset}_{height}p.{ext}", &[
+            ("stem", "demo"), ("preset", "douyin"), ("height", "1920"), ("ext", "mp4"),
+        ]);
+        assert_eq!(name, "demo_douyin_1920p.mp4");
+
+        let pipe = render_pipeline_template(r#"{"path":"{{input}}"}"#, &[("input", "a.mp4")]);
+        assert_eq!(pipe, r#"{"path":"a.mp4"}"#);
+
+        let edl = export_edl(&[(0.0, 5.0), (10.0, 15.0)], "Demo", 30);
+        assert!(edl.contains("TITLE: Demo"));
+        assert!(edl.contains("001  AX       V     C"));
+        assert!(edl.contains("00:00:10:00"));
+    }
+}

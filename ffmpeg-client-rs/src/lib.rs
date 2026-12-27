@@ -11,6 +11,7 @@ pub mod mcp;
 pub mod subtitle;
 pub mod workflows;
 pub mod asr;
+pub mod doctor;
 
 pub use client::{FFmpegClient, ChatResult, ExecuteResult, PipelineResult};
 pub use compiler::{compile_plan, CompileResult, check_custom_filtergraph, check_expr,
