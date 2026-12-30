@@ -30,19 +30,11 @@ Copy-Item $Src $Dst -Force
 Write-Host "Done: $Dst"
 
 if ($WithFFmpeg) {
-    $FfZip = Join-Path $env:TEMP "ffmpeg-release-full.zip"
-    $FfExtract = Join-Path $env:TEMP "ffmpeg-full-extract"
+    $RepoRoot = (Resolve-Path (Join-Path $RepoDir "..")).Path
+    $Fetch = Join-Path $RepoRoot "scripts\fetch_windows_ffmpeg_full.ps1"
+    $Pack = Join-Path $RepoRoot "scripts\pack_windows_full.ps1"
     Write-Host "Downloading full-featured FFmpeg..."
-    Invoke-WebRequest -Uri "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-full.zip" -OutFile $FfZip
-    if (Test-Path $FfExtract) { Remove-Item -Recurse -Force $FfExtract }
-    Expand-Archive -Path $FfZip -DestinationPath $FfExtract -Force
-    $BinDir = Join-Path (Get-ChildItem $FfExtract -Directory | Select-Object -First 1).FullName "bin"
-    $Bundle = Join-Path $OutDir "ffmpeg-client-windows-$Arch-with-ffmpeg"
-    if (Test-Path $Bundle) { Remove-Item -Recurse -Force $Bundle }
-    New-Item -ItemType Directory -Force -Path $Bundle | Out-Null
-    Copy-Item $Src (Join-Path $Bundle "ffmpeg-client.exe") -Force
-    Copy-Item (Join-Path $BinDir "ffmpeg.exe") $Bundle -Force
-    Copy-Item (Join-Path $BinDir "ffprobe.exe") $Bundle -Force
-    Compress-Archive -Path "$Bundle\*" -DestinationPath "$Bundle.zip" -Force
-    Write-Host "Done: $Bundle.zip"
+    $BinDir = & $Fetch -OutDir (Join-Path $env:TEMP "ffmpeg-llm-full") | Select-Object -Last 1
+    & $Pack -RepoRoot $RepoRoot -ClientExe $Src -FFmpegBinDir $BinDir -OutDir (Join-Path $RepoRoot "dist\ffmpeg-llm-windows-x86_64-full")
+    Write-Host "Done: $(Join-Path $RepoRoot 'dist\ffmpeg-llm-windows-x86_64-full.zip')"
 }

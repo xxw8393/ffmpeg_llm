@@ -1,9 +1,14 @@
 //! 持续剪辑会话：当前成片、对话记录、失败不挪 head、撤销。
 use crate::client::FFmpegClient;
+use crate::config::UserConfig;
 use crate::json::{jarr, jbool, jint, jobj, jstr, parse, strings, Json};
+use crate::llm::OpenAIPlanner;
 use crate::runner::probe;
 use crate::schema::ToJson;
 use std::path::{Path, PathBuf};
+
+const OLLAMA_BASE_URL: &str = "http://127.0.0.1:11434/v1";
+const OLLAMA_MODEL: &str = "qwen2.5:7b";
 
 const SESSION_FILE: &str = "session.json";
 const REPAIR_MARKERS: &[&str] = &[
@@ -306,7 +311,7 @@ impl Session {
         }
         let before = probe_view(&self.workspace.join(&head));
         let extras = self.mentioned_extras(prompt);
-        let mut client = FFmpegClient::offline(&self.workspace);
+        let mut client = client_for_session(&self.workspace);
         client.add_media(self.workspace.join(&head), None)?;
         for extra in extras {
             client.add_media(self.workspace.join(extra), None)?;
@@ -408,6 +413,63 @@ impl Session {
         self.set_field("turns", jarr(turns));
         self.save()?;
         Ok(turn)
+    }
+}
+
+fn env_or(keys: &[&str]) -> String {
+    for key in keys {
+        if let Ok(v) = std::env::var(key) {
+            let t = v.trim();
+            if !t.is_empty() {
+                return t.to_string();
+            }
+        }
+    }
+    String::new()
+}
+
+fn client_for_session(workspace: &Path) -> FFmpegClient {
+    let cfg = UserConfig::load(workspace);
+    let mut base = if !cfg.llm_base_url.trim().is_empty() {
+        cfg.llm_base_url.trim().to_string()
+    } else {
+        env_or(&["FFMPEG_LLM_BASE_URL", "OPENAI_BASE_URL"])
+    };
+    let mut model = if !cfg.llm_model.trim().is_empty() {
+        cfg.llm_model.trim().to_string()
+    } else {
+        env_or(&["FFMPEG_LLM_MODEL", "OPENAI_MODEL"])
+    };
+    let key = if !cfg.llm_api_key.trim().is_empty() {
+        cfg.llm_api_key.trim().to_string()
+    } else {
+        env_or(&["FFMPEG_LLM_API_KEY", "OPENAI_API_KEY"])
+    };
+    if base.is_empty() && cfg!(windows) {
+        base = OLLAMA_BASE_URL.to_string();
+        if model.is_empty() {
+            model = OLLAMA_MODEL.to_string();
+        }
+    }
+    if !base.is_empty() || !key.is_empty() {
+        FFmpegClient::new(
+            workspace,
+            Some(Box::new(OpenAIPlanner {
+                model: if model.is_empty() {
+                    "gpt-4o-mini".into()
+                } else {
+                    model
+                },
+                api_key: key,
+                base_url: if base.is_empty() {
+                    "https://api.openai.com/v1".into()
+                } else {
+                    base
+                },
+            })),
+        )
+    } else {
+        FFmpegClient::offline(workspace)
     }
 }
 

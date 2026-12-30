@@ -2,13 +2,19 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
+import sys
 from pathlib import Path
 from typing import Any
 
 from .client import FFmpegClient
-from .llm import Planner, RulePlanner
+from .config import UserConfig
+from .llm import OpenAIPlanner, Planner, RulePlanner
 from .runner import probe
+
+OLLAMA_BASE_URL = "http://127.0.0.1:11434/v1"
+OLLAMA_MODEL = "qwen2.5:7b"
 
 SESSION_FILE = "session.json"
 REPAIR_MARKERS = (
@@ -29,13 +35,30 @@ def _probe_view(path: Path) -> dict[str, Any]:
     return summary
 
 
+def planner_for_session(workspace: str | Path) -> Planner:
+    """会话规划器：工作区配置 / 环境变量优先；Windows 默认走本机 Ollama。"""
+    cfg = UserConfig.load(workspace)
+    base = (cfg.llm_base_url or os.environ.get("FFMPEG_LLM_BASE_URL")
+            or os.environ.get("OPENAI_BASE_URL") or "").strip()
+    model = (cfg.llm_model or os.environ.get("FFMPEG_LLM_MODEL")
+             or os.environ.get("OPENAI_MODEL") or "").strip()
+    key = (cfg.llm_api_key or os.environ.get("FFMPEG_LLM_API_KEY")
+           or os.environ.get("OPENAI_API_KEY") or "").strip()
+    if not base and sys.platform == "win32":
+        base = OLLAMA_BASE_URL
+        model = model or OLLAMA_MODEL
+    if base or key:
+        return OpenAIPlanner(model=model or None, api_key=key, base_url=base or None)
+    return RulePlanner()
+
+
 class Session:
     """一个工作区就是一段可持续修复的剪辑会话。"""
 
     def __init__(self, workspace: str | Path, planner: Planner | None = None):
         self.workspace = Path(workspace).resolve()
         self.workspace.mkdir(parents=True, exist_ok=True)
-        self.planner = planner or RulePlanner()
+        self.planner = planner or planner_for_session(self.workspace)
         self.state = self._load()
 
     def _empty(self) -> dict[str, Any]:

@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import json
 import mimetypes
+import os
 import subprocess
 import sys
 import tempfile
@@ -181,6 +182,18 @@ def _launch_desktop(url: str) -> None:
         subprocess.Popen([str(binary), url], start_new_session=True)
         print("已打开桌面窗口", flush=True)
         return
+    if sys.platform == "win32":
+        edge_candidates = [
+            Path(os.environ.get("PROGRAMFILES(X86)", r"C:\Program Files (x86)"))
+            / "Microsoft" / "Edge" / "Application" / "msedge.exe",
+            Path(os.environ.get("PROGRAMFILES", r"C:\Program Files"))
+            / "Microsoft" / "Edge" / "Application" / "msedge.exe",
+        ]
+        for edge in edge_candidates:
+            if edge.is_file():
+                subprocess.Popen([str(edge), f"--app={url}"])
+                print("已打开桌面窗口", flush=True)
+                return
     webbrowser.open(url)
 
 

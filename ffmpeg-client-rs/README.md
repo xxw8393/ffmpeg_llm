@@ -8,7 +8,7 @@ ffmpeg-client-py/     Python 3.10+ 版（95 单测 / 33 demo）
 ffmpeg-client-rs/     Rust 1.99+ 版（55 测试 / 40 demo）  ← 本目录
 ```
 
-当前版本 `0.1.0`。两版都用同一套 `CAPABILITIES`（25 类本机）、
+当前版本 `0.3.0`。两版都用同一套 `CAPABILITIES`（25 类本机）、
 `CLOUD_CAPABILITIES`（6 类云端专属）、`UNSUPPORTED_HINTS`（硬拒绝清单）、
 19 种容器、77 个逃生口白名单滤镜、45 个 `Output` 字段，
 以及同一套双模后端与 `submit→poll→fetch` 任务语义。

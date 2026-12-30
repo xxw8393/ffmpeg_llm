@@ -402,16 +402,7 @@ class OpenAIPlanner:
         """快捷构造本机 OpenAI-compatible 模型规划器（Ollama / LM Studio / vLLM，无需 API Key）。"""
         return cls(model=model, api_key="", base_url=base_url, temperature=temperature)
 
-    def plan(self, text: str, media: list[dict], revision: str = "") -> Plan:
-        try:
-            from openai import OpenAI
-        except ImportError as e:
-            raise RuntimeError("OpenAIPlanner 需要 `pip install openai`；或改用 RulePlanner") from e
-
-        kwargs: dict[str, Any] = {"api_key": self.api_key or "EMPTY"}
-        if self.base_url:
-            kwargs["base_url"] = self.base_url
-        cli = OpenAI(**kwargs)
+    def _messages(self, text: str, media: list[dict], revision: str = "") -> list[dict]:
         from pathlib import Path
         skill_text = ""
         for cand in (
@@ -430,7 +421,51 @@ class OpenAIPlanner:
         if revision:
             user += f"\n\n上一版需要修改：{revision}"
         messages.append({"role": "user", "content": user})
+        return messages
 
+    def _complete_http(self, messages: list[dict]) -> str:
+        import urllib.error
+        import urllib.request
+
+        base = (self.base_url or "https://api.openai.com/v1").rstrip("/")
+        payload = {
+            "model": self.model,
+            "messages": messages,
+            "temperature": self.temperature,
+            "tools": [TOOL_SCHEMA],
+            "tool_choice": {"type": "function", "function": {"name": "build_video_plan"}},
+        }
+        headers = {"Content-Type": "application/json"}
+        if self.api_key:
+            headers["Authorization"] = f"Bearer {self.api_key}"
+        req = urllib.request.Request(
+            base + "/chat/completions",
+            data=json.dumps(payload).encode("utf-8"),
+            headers=headers,
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=90) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+        except urllib.error.URLError as e:
+            raise RuntimeError(f"本地模型请求失败：{e}") from e
+        choices = data.get("choices") or []
+        msg = (choices[0] or {}).get("message") or {}
+        raw = ""
+        tool_calls = msg.get("tool_calls") or []
+        if tool_calls:
+            raw = ((tool_calls[0] or {}).get("function") or {}).get("arguments") or ""
+        if not raw:
+            raw = msg.get("content") or ""
+        return raw
+
+    def _complete_sdk(self, messages: list[dict]) -> str:
+        from openai import OpenAI
+
+        kwargs: dict[str, Any] = {"api_key": self.api_key or "EMPTY"}
+        if self.base_url:
+            kwargs["base_url"] = self.base_url
+        cli = OpenAI(**kwargs)
         resp = cli.chat.completions.create(
             model=self.model, messages=messages, temperature=self.temperature,
             tools=[TOOL_SCHEMA],
@@ -442,6 +477,15 @@ class OpenAIPlanner:
             raw = msg.tool_calls[0].function.arguments or ""
         if not raw:
             raw = msg.content or ""
+        return raw
+
+    def plan(self, text: str, media: list[dict], revision: str = "") -> Plan:
+        messages = self._messages(text, media, revision)
+        try:
+            from openai import OpenAI  # noqa: F401
+            raw = self._complete_sdk(messages)
+        except ImportError:
+            raw = self._complete_http(messages)
         plan = Plan.from_dict(extract_json(raw))
         # 兜底：即使模型没按要求填，也在编译层之前把边界显式化
         cloud_op = plan.cloud_op or detect_cloud_op(text)

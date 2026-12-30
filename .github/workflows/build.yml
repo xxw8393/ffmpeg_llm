@@ -3,7 +3,8 @@ name: Build ffmpeg-client (Windows / Linux / macOS)
 # 在 GitHub Actions 上安装 FFmpeg、跑全量 cargo test 并编译 ffmpeg-client-rs。
 # 产出：
 #   - 三端轻量单二进制：ffmpeg-client-{windows-x86_64.exe,linux-x86_64,macos-arm64}
-#   - Windows 一体包：ffmpeg-client-windows-x86_64-with-ffmpeg.zip（开箱即用）
+#   - Windows 完整包：ffmpeg-llm-windows-x86_64-full.zip（full FFmpeg + 会话 UI + Ollama 默认）
+#   - Windows 一体包：ffmpeg-client-windows-x86_64-with-ffmpeg.zip（client + full ffmpeg/ffprobe）
 # 手动触发（workflow_dispatch）会上传 Artifact；打 v* tag 推送会自动发布 GitHub Release。
 
 on:
@@ -41,15 +42,14 @@ jobs:
         if: runner.os == 'macOS'
         run: brew install ffmpeg
 
-      - name: Download FFmpeg (Windows)
+      - name: Download full FFmpeg (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
-          $ff = "$env:RUNNER_TEMP\ffmpeg.zip"
-          Invoke-WebRequest -Uri "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-full.zip" -OutFile $ff
-          Expand-Archive -Path $ff -DestinationPath "$env:RUNNER_TEMP\ffmpeg" -Force
-          $d = Get-ChildItem "$env:RUNNER_TEMP\ffmpeg" -Directory | Select-Object -First 1
-          $binDir = Join-Path $d.FullName "bin"
+          $binDir = & "$env:GITHUB_WORKSPACE\scripts\fetch_windows_ffmpeg_full.ps1" -OutDir "$env:RUNNER_TEMP\ffmpeg-full" | Select-Object -Last 1
+          if (-not $binDir) { throw "full FFmpeg bin dir was empty" }
           "FFMPEG_BIN_DIR=$binDir" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           $binDir | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
 
@@ -67,21 +67,25 @@ jobs:
           New-Item -ItemType Directory -Force -Path dist | Out-Null
           Copy-Item "${{ matrix.bin }}" "dist/${{ matrix.artifact }}" -Force
 
-      - name: Bundle Windows all-in-one (with FFmpeg)
+      - name: Bundle Windows complete package (full FFmpeg)
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $bundle = "$env:RUNNER_TEMP\ffmpeg-client-win-bundle"
-          New-Item -ItemType Directory -Force -Path $bundle | Out-Null
-          Copy-Item "${{ matrix.bin }}" "$bundle\ffmpeg-client.exe" -Force
-          Copy-Item "$env:FFMPEG_BIN_DIR\ffmpeg.exe" "$bundle\" -Force
-          Copy-Item "$env:FFMPEG_BIN_DIR\ffprobe.exe" "$bundle\" -Force
-          Compress-Archive -Path "$bundle\*" -DestinationPath "dist/ffmpeg-client-windows-x86_64-with-ffmpeg.zip" -Force
+          & "$env:GITHUB_WORKSPACE\scripts\pack_windows_full.ps1" `
+            -RepoRoot "$env:GITHUB_WORKSPACE" `
+            -ClientExe "${{ matrix.bin }}" `
+            -FFmpegBinDir "$env:FFMPEG_BIN_DIR"
 
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.artifact }}
           path: dist/${{ matrix.artifact }}
+
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Windows'
+        with:
+          name: ffmpeg-llm-windows-x86_64-full
+          path: dist/ffmpeg-llm-windows-x86_64-full.zip
 
       - uses: actions/upload-artifact@v4
         if: runner.os == 'Windows'
@@ -117,8 +121,11 @@ jobs:
           path: dist
           merge-multiple: true
 
+      - uses: actions/checkout@v4
+
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           files: dist/*
+          body_path: packaging/RELEASE_NOTES.md
           generate_release_notes: true

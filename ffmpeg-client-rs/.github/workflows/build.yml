@@ -46,10 +46,13 @@ jobs:
         shell: pwsh
         run: |
           $ff = "$env:RUNNER_TEMP\ffmpeg.zip"
-          Invoke-WebRequest -Uri "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip" -OutFile $ff
-          Expand-Archive -Path $ff -DestinationPath "$env:RUNNER_TEMP\ffmpeg" -Force
+          $zip = "$env:RUNNER_TEMP\ffmpeg-full_build.zip"
+          Invoke-WebRequest -Uri "https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-full_build.zip" -OutFile $zip
+          Expand-Archive -Path $zip -DestinationPath "$env:RUNNER_TEMP\ffmpeg" -Force
           $d = Get-ChildItem "$env:RUNNER_TEMP\ffmpeg" -Directory | Select-Object -First 1
           $binDir = Join-Path $d.FullName "bin"
+          $conf = & (Join-Path $binDir "ffmpeg.exe") -hide_banner -buildconf 2>&1 | Out-String
+          if ($conf -notmatch "libdav1d") { throw "Windows CI requires the full FFmpeg build" }
           "FFMPEG_BIN_DIR=$binDir" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           $binDir | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
 
