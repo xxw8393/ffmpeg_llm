@@ -6,9 +6,10 @@ on:
       model:
         description: 'FunASR model ID'
         required: true
-        default: 'iic/speech_paraformer-large_asr_nat-zh-cn-16k-common-vocab8404-pytorch'
+        default: 'iic/speech_paraformer_asr_nat-zh-cn-16k-common-vocab8358-tensorflow1'
         type: choice
         options:
+          - iic/speech_paraformer_asr_nat-zh-cn-16k-common-vocab8358-tensorflow1
           - iic/speech_paraformer-large_asr_nat-zh-cn-16k-common-vocab8404-pytorch
           - iic/SenseVoiceSmall
       quant:

@@ -126,7 +126,7 @@ BGM 混音 / 响度归一化 / 淡入淡出 · 画质档 / crf / 码率 / 体积
 语音口令走同一条自然语言链路：`--voice` / `--voice-file` 先把声音转成文字，再交给原来的 `chat()`。
 识别后端读 `<workspace>/config.json` 的 `asr_bin`（默认 PATH 里的 `funasr-mnn`）和 `asr_model_dir`，契约仍是 16kHz 单声道 WAV → `.srt`。
 本仓库的 `funasr-mnn` 会把 16kHz WAV 识别成 `.srt`；`asr_bin` 指向该二进制，`asr_model_dir` 指向含 `model.mnn` / `am.mvn` / `tokens.json` 的目录。
-离线规则版也能解析识别结果里的中文数字，例如「画面旋转九十度」。
+进入规划前会对项目口令做高置信纠错：近音动作词和 `度/秒/倍/%` 前的中文数字会收成规划器能解析的写法，例如「画面旋装九十度」→「画面旋转90度」。
 
 ```bash
 # 工作区 config.json 示例

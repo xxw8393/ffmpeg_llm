@@ -15,6 +15,7 @@ sys.path.insert(0, str(ROOT))
 
 from ffmpeg_client.runner import FFMPEG  # noqa: E402
 from ffmpeg_client.voice import (  # noqa: E402
+    normalize_voice_prompt,
     record_argv_for,
     resolve_asr_bin,
     srt_to_prompt,
@@ -77,6 +78,57 @@ class TestVoice(unittest.TestCase):
             "2\n00:00:01,000 --> 00:00:02,000\n裁剪前 10 秒\n"
         )
         self.assertEqual(srt_to_prompt(two), "画面旋转 90 度 裁剪前 10 秒")
+
+    def test_normalize_fixes_rotate_homophone_and_cn_degrees(self):
+        self.assertEqual(normalize_voice_prompt("画面旋装九十度"), "画面旋转90度")
+        self.assertEqual(normalize_voice_prompt("画面选转 90 度"), "画面旋转 90 度")
+
+    def test_normalize_rewrites_cn_numbers_before_command_units(self):
+        self.assertEqual(normalize_voice_prompt("裁剪前十秒"), "裁剪前10秒")
+        self.assertEqual(normalize_voice_prompt("快进三倍"), "快进3倍")
+        self.assertEqual(normalize_voice_prompt("透明度百分之五十"), "透明度50%")
+
+    def test_normalize_fixes_reverse_only_in_command_context(self):
+        self.assertEqual(normalize_voice_prompt("到放这个视频"), "倒放这个视频")
+        self.assertEqual(normalize_voice_prompt("今天到放假"), "今天到放假")
+
+    def test_normalize_leaves_unrelated_speech_alone(self):
+        self.assertEqual(normalize_voice_prompt("今天天气怎么样"), "今天天气怎么样")
+        self.assertEqual(normalize_voice_prompt("画面旋转 90 度"), "画面旋转 90 度")
+
+    def test_transcribe_applies_command_correction(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            wav = d / "cmd.wav"
+            write_wav(wav, 3200)
+            cfg = LocalAsrConfig(bin=str(write_fake_asr(d, "画面旋装九十度")))
+            self.assertEqual(transcribe_wav_to_prompt(cfg, wav, d), "画面旋转90度")
+
+    def test_cli_voice_file_corrects_misheard_rotate(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            wav = d / "cmd.wav"
+            write_wav(wav, 3200)
+            media = d / "in.mp4"
+            media.write_bytes(b"")
+            fake = write_fake_asr(d, "画面旋装九十度")
+            (d / "config.json").write_text(
+                json.dumps({"asr_bin": str(fake)}, ensure_ascii=False),
+                encoding="utf-8",
+            )
+            proc = subprocess.run(
+                [sys.executable, "-m", "ffmpeg_client.cli",
+                 "--voice-file", str(wav), "--media", str(media),
+                 "--workspace", str(d), "--dry-run", "--json"],
+                cwd=str(ROOT), capture_output=True, text=True,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+            data = json.loads(proc.stdout)
+            self.assertEqual(data["voice_text"], "画面旋转90度")
+            self.assertTrue(data["ok"])
+            self.assertIn("transpose", data.get("command") or proc.stdout)
+            self.assertIn("画面旋装九十度", proc.stderr)
+            self.assertIn("画面旋转90度", proc.stderr)
 
     def test_srt_to_prompt_rejects_empty_speech(self):
         with self.assertRaises(ValueError) as ctx:

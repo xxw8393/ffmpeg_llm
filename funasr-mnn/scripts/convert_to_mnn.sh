@@ -10,7 +10,28 @@ set -euo pipefail
 ONNX_DIR="${1:-./onnx}"
 OUT_DIR="${2:-./models}"
 shift 2 || true
-EXTRA_ARGS=("$@")
+EXTRA_ARGS=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --weight-quant-bits)
+      EXTRA_ARGS+=(--weightQuantBits "${2:?--weight-quant-bits needs a value}")
+      shift 2
+      ;;
+    --weightQuantBits|--fp16)
+      EXTRA_ARGS+=("$1")
+      if [ "$1" = "--weightQuantBits" ]; then
+        EXTRA_ARGS+=("${2:?--weightQuantBits needs a value}")
+        shift 2
+      else
+        shift
+      fi
+      ;;
+    *)
+      EXTRA_ARGS+=("$1")
+      shift
+      ;;
+  esac
+done
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 if command -v python3 >/dev/null 2>&1; then

@@ -34,6 +34,158 @@ pub fn asr_config_from_workspace(workspace: impl AsRef<Path>) -> LocalAsrConfig 
     asr
 }
 
+const ALWAYS_FIXES: &[(&str, &str)] = &[
+    ("七二零皮", "720p"),
+    ("一零八零皮", "1080p"),
+    ("拉夫斯", "LUFS"),
+    ("归一话", "归一化"),
+    ("旋装", "旋转"),
+    ("选转", "旋转"),
+    ("玄转", "旋转"),
+    ("渲转", "旋转"),
+    ("专正", "转正"),
+    ("翻装", "翻转"),
+    ("镜象", "镜像"),
+    ("税印", "水印"),
+    ("水应", "水印"),
+    ("自幕", "字幕"),
+    ("字木", "字幕"),
+    ("淡除", "淡出"),
+    ("裁减", "裁剪"),
+];
+const CONTEXT_FIXES: &[(&str, &str)] = &[
+    ("到放", "倒放"),
+    ("道放", "倒放"),
+    ("倒方", "倒放"),
+    ("到带", "倒带"),
+    ("淡音", "淡入"),
+    ("但入", "淡入"),
+    ("但出", "淡出"),
+    ("想度", "响度"),
+    ("快近", "快进"),
+    ("满放", "慢放"),
+    ("倍素", "倍速"),
+];
+const COMMAND_CONTEXT: &[&str] = &[
+    "画面", "视频", "音频", "字幕", "水印", "旋转", "裁剪", "倒放",
+    "淡入", "淡出", "响度", "这个", "这段", "把", "影片", "片子",
+];
+
+fn is_cn_numeral(c: char) -> bool {
+    matches!(c, '零' | '〇' | '一' | '二' | '两' | '三' | '四' | '五' | '六' | '七' | '八' | '九' | '十' | '百' | '千')
+}
+
+fn cn_digit(c: char) -> Option<i64> {
+    Some(match c {
+        '零' | '〇' => 0,
+        '一' => 1,
+        '二' | '两' => 2,
+        '三' => 3,
+        '四' => 4,
+        '五' => 5,
+        '六' => 6,
+        '七' => 7,
+        '八' => 8,
+        '九' => 9,
+        _ => return None,
+    })
+}
+
+fn parse_cn_int(token: &str) -> Option<i64> {
+    let s = token.trim();
+    if s.is_empty() {
+        return None;
+    }
+    if s.chars().all(|c| c.is_ascii_digit()) {
+        return s.parse().ok();
+    }
+    let mut total = 0i64;
+    let mut num = 0i64;
+    for c in s.chars() {
+        if let Some(d) = cn_digit(c) {
+            num = d;
+        } else if c == '十' {
+            total += if num == 0 { 1 } else { num } * 10;
+            num = 0;
+        } else if c == '百' {
+            total += if num == 0 { 1 } else { num } * 100;
+            num = 0;
+        } else if c == '千' {
+            total += if num == 0 { 1 } else { num } * 1000;
+            num = 0;
+        } else {
+            return None;
+        }
+    }
+    Some(total + num)
+}
+
+fn replace_pairs(text: &str, pairs: &[(&str, &str)]) -> String {
+    let mut items: Vec<(&str, &str)> = pairs.to_vec();
+    items.sort_by_key(|(src, _)| std::cmp::Reverse(src.chars().count()));
+    let mut out = text.to_string();
+    for (src, dst) in items {
+        out = out.replace(src, dst);
+    }
+    out
+}
+
+fn rewrite_cn_numbers(text: &str) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = String::new();
+    let mut i = 0;
+    while i < chars.len() {
+        if chars[i..].starts_with(&['百', '分', '之']) {
+            let start = i + 3;
+            let mut j = start;
+            while j < chars.len() && is_cn_numeral(chars[j]) {
+                j += 1;
+            }
+            if j > start {
+                let token: String = chars[start..j].iter().collect();
+                if let Some(n) = parse_cn_int(&token) {
+                    out.push_str(&n.to_string());
+                    out.push('%');
+                    i = j;
+                    continue;
+                }
+            }
+        }
+        if is_cn_numeral(chars[i]) {
+            let start = i;
+            let mut j = i;
+            while j < chars.len() && is_cn_numeral(chars[j]) {
+                j += 1;
+            }
+            if j < chars.len() && matches!(chars[j], '度' | '秒' | '倍' | '%' | '％') {
+                let token: String = chars[start..j].iter().collect();
+                if let Some(n) = parse_cn_int(&token) {
+                    out.push_str(&n.to_string());
+                    out.push(chars[j]);
+                    i = j + 1;
+                    continue;
+                }
+            }
+        }
+        out.push(chars[i]);
+        i += 1;
+    }
+    out
+}
+
+/// 把识别文本里的项目口令近音和数字收成规划器能解析的写法。
+pub fn normalize_voice_prompt(text: &str) -> String {
+    let mut corrected = text.trim().to_string();
+    if corrected.is_empty() {
+        return corrected;
+    }
+    corrected = replace_pairs(&corrected, ALWAYS_FIXES);
+    if COMMAND_CONTEXT.iter().any(|marker| corrected.contains(marker)) {
+        corrected = replace_pairs(&corrected, CONTEXT_FIXES);
+    }
+    rewrite_cn_numbers(&corrected)
+}
+
 /// 把 SRT cue 文本拼成一句口令。空字幕视为识别失败。
 pub fn srt_to_prompt(srt: &str) -> Result<String, String> {
     let parts: Vec<String> = parse_srt(srt)
@@ -138,8 +290,8 @@ pub fn record_until_enter(dst: impl AsRef<Path>) -> Result<PathBuf, String> {
     Ok(dst)
 }
 
-/// 把 wav（或其它音频）规范成 16kHz 单声道后，调用本地 ASR，返回口令文本。
-pub fn transcribe_wav_to_prompt(
+/// 把 wav 规范成 16kHz 单声道后调用本地 ASR，返回未纠错的识别原文。
+pub fn transcribe_wav_raw(
     cfg: &LocalAsrConfig,
     wav: impl AsRef<Path>,
     work_dir: impl AsRef<Path>,
@@ -162,6 +314,15 @@ pub fn transcribe_wav_to_prompt(
     srt_to_prompt(&content)
 }
 
+/// 把 wav（或其它音频）规范成 16kHz 单声道后，调用本地 ASR，返回纠错后的口令文本。
+pub fn transcribe_wav_to_prompt(
+    cfg: &LocalAsrConfig,
+    wav: impl AsRef<Path>,
+    work_dir: impl AsRef<Path>,
+) -> Result<String, String> {
+    Ok(normalize_voice_prompt(&transcribe_wav_raw(cfg, wav, work_dir)?))
+}
+
 /// CLI 入口：`--voice` 录音，或 `--voice-file` 读文件，返回口令文本。
 pub fn capture_voice_prompt(
     workspace: impl AsRef<Path>,
@@ -177,7 +338,11 @@ pub fn capture_voice_prompt(
         record_until_enter(voice_dir.join("cmd.wav"))?
     };
     let cfg = asr_config_from_workspace(workspace);
-    let text = transcribe_wav_to_prompt(&cfg, &wav, &voice_dir)?;
-    eprintln!("识别结果：{text}");
+    let raw = transcribe_wav_raw(&cfg, &wav, &voice_dir)?;
+    let text = normalize_voice_prompt(&raw);
+    eprintln!("识别结果：{raw}");
+    if text != raw {
+        eprintln!("纠错后：{text}");
+    }
     Ok(text)
 }

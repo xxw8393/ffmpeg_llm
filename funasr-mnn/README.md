@@ -28,4 +28,4 @@ funasr-mnn --input speech.wav --output out.srt --model ./models
 - **编译阶段**：`cmake >= 3.16`、`g++` / `clang++` / MSVC（C++17）；传入 `-DMNN_ROOT=/path/to/MNN` 时启用真实 MNN 推理。本机也可用 `bash scripts/build_with_local_mnn.sh` 复用 `photo_restore` 的 MNN 头文件和 `libMNN.a`。
 - **推理阶段**：转换后的 Paraformer 图含 subgraph，需用 MNN Express `Module` 加载；模型目录默认 `./models`，也可由 `--model` 指定。
 
-> 量化参考：Paraformer / SenseVoice INT8/FP16 量化后模型体积约 100~200MB，输入为 `extract_speech_audio` 导出的 **16kHz 单声道 PCM S16LE WAV**。本机 FP32 `model.mnn` 约 865MB。
+> 默认模型是 Paraformer-small（`iic/speech_paraformer_asr_nat-zh-cn-16k-common-vocab8358-tensorflow1`）。输入为 `extract_speech_audio` 导出的 **16kHz 单声道 PCM S16LE WAV**。本机 INT8 `model.mnn` 约 69MB。

@@ -21,7 +21,7 @@ class ExportLocalWeightsTests(unittest.TestCase):
 
     def test_hub_id_without_cache_is_missing(self):
         found = local_weight_file(
-            "iic/speech_paraformer-large_asr_nat-zh-cn-16k-common-vocab8404-pytorch",
+            "iic/speech_paraformer_asr_nat-zh-cn-16k-common-vocab8358-tensorflow1",
             cache_roots=[Path("/tmp/funasr-mnn-missing-cache")],
         )
         self.assertIsNone(found)
@@ -29,12 +29,12 @@ class ExportLocalWeightsTests(unittest.TestCase):
     def test_hub_id_reads_modelscope_cache_model_pt(self):
         with tempfile.TemporaryDirectory() as tmp:
             cache = Path(tmp)
-            model_dir = cache / "iic" / "speech_paraformer-large_asr_nat-zh-cn-16k-common-vocab8404-pytorch"
+            model_dir = cache / "iic" / "speech_paraformer_asr_nat-zh-cn-16k-common-vocab8358-tensorflow1"
             model_dir.mkdir(parents=True)
             weight = model_dir / "model.pt"
             weight.write_bytes(b"cached-weights")
             found = local_weight_file(
-                "iic/speech_paraformer-large_asr_nat-zh-cn-16k-common-vocab8404-pytorch",
+                "iic/speech_paraformer_asr_nat-zh-cn-16k-common-vocab8358-tensorflow1",
                 cache_roots=[cache],
             )
             self.assertEqual(found, weight)
@@ -43,7 +43,7 @@ class ExportLocalWeightsTests(unittest.TestCase):
     def test_resolve_refuses_download_by_default(self):
         with self.assertRaises(FileNotFoundError) as ctx:
             resolve_export_model(
-                "iic/speech_paraformer-large_asr_nat-zh-cn-16k-common-vocab8404-pytorch",
+                "iic/speech_paraformer_asr_nat-zh-cn-16k-common-vocab8358-tensorflow1",
                 allow_download=False,
                 cache_roots=[Path("/tmp/funasr-mnn-missing-cache")],
             )
@@ -54,7 +54,7 @@ class ExportLocalWeightsTests(unittest.TestCase):
             cache = Path(tmp)
             snap = (
                 cache
-                / "iic--speech_paraformer-large_asr_nat-zh-cn-16k-common-vocab8404-pytorch"
+                / "iic--speech_paraformer_asr_nat-zh-cn-16k-common-vocab8358-tensorflow1"
                 / "snapshots"
                 / "master"
             )
@@ -62,7 +62,7 @@ class ExportLocalWeightsTests(unittest.TestCase):
             weight = snap / "model.pt"
             weight.write_bytes(b"snapshot-weights")
             found = local_weight_file(
-                "iic/speech_paraformer-large_asr_nat-zh-cn-16k-common-vocab8404-pytorch",
+                "iic/speech_paraformer_asr_nat-zh-cn-16k-common-vocab8358-tensorflow1",
                 cache_roots=[cache],
             )
             self.assertEqual(found, weight)

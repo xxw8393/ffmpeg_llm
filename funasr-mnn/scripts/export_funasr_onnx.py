@@ -12,7 +12,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-DEFAULT_MODEL = "iic/speech_paraformer-large_asr_nat-zh-cn-16k-common-vocab8404-pytorch"
+DEFAULT_MODEL = "iic/speech_paraformer_asr_nat-zh-cn-16k-common-vocab8358-tensorflow1"
 WEIGHT_NAMES = ("model.pt", "model.pb", "model.bin")
 
 

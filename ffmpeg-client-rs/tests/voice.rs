@@ -2,7 +2,8 @@
 use ffmpeg_client::asr::LocalAsrConfig;
 use ffmpeg_client::runner::ffmpeg_bin;
 use ffmpeg_client::voice::{
-    record_argv_for, resolve_asr_bin, srt_to_prompt, transcribe_wav_to_prompt, wav_is_too_short,
+    normalize_voice_prompt, record_argv_for, resolve_asr_bin, srt_to_prompt,
+    transcribe_wav_to_prompt, wav_is_too_short,
 };
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -95,6 +96,90 @@ fn srt_to_prompt_joins_cues() {
     let two = "1\n00:00:00,000 --> 00:00:01,000\n画面旋转 90 度\n\n\
                2\n00:00:01,000 --> 00:00:02,000\n裁剪前 10 秒\n";
     assert_eq!(srt_to_prompt(two).unwrap(), "画面旋转 90 度 裁剪前 10 秒");
+}
+
+#[test]
+fn normalize_fixes_rotate_homophone_and_cn_degrees() {
+    assert_eq!(normalize_voice_prompt("画面旋装九十度"), "画面旋转90度");
+    assert_eq!(normalize_voice_prompt("画面选转 90 度"), "画面旋转 90 度");
+}
+
+#[test]
+fn normalize_rewrites_cn_numbers_before_command_units() {
+    assert_eq!(normalize_voice_prompt("裁剪前十秒"), "裁剪前10秒");
+    assert_eq!(normalize_voice_prompt("快进三倍"), "快进3倍");
+    assert_eq!(normalize_voice_prompt("透明度百分之五十"), "透明度50%");
+}
+
+#[test]
+fn normalize_fixes_reverse_only_in_command_context() {
+    assert_eq!(normalize_voice_prompt("到放这个视频"), "倒放这个视频");
+    assert_eq!(normalize_voice_prompt("今天到放假"), "今天到放假");
+}
+
+#[test]
+fn normalize_leaves_unrelated_speech_alone() {
+    assert_eq!(normalize_voice_prompt("今天天气怎么样"), "今天天气怎么样");
+    assert_eq!(normalize_voice_prompt("画面旋转 90 度"), "画面旋转 90 度");
+}
+
+#[test]
+fn transcribe_applies_command_correction() {
+    let dir = tmp("asrfix");
+    let wav = dir.join("cmd.wav");
+    write_wav(&wav, 3200);
+    let bin = write_fake_asr(&dir, "画面旋装九十度");
+    let cfg = LocalAsrConfig::new(bin.to_string_lossy().to_string());
+    let text = transcribe_wav_to_prompt(&cfg, &wav, &dir).unwrap();
+    assert_eq!(text, "画面旋转90度");
+}
+
+#[test]
+fn cli_voice_file_corrects_misheard_rotate() {
+    let dir = tmp("clifix");
+    let wav = dir.join("cmd.wav");
+    write_wav(&wav, 3200);
+    let media = dir.join("in.mp4");
+    fs::write(&media, b"").unwrap();
+    let bin = write_fake_asr(&dir, "画面旋装九十度");
+    fs::write(
+        dir.join("config.json"),
+        format!(
+            "{{\"asr_bin\":{}}}",
+            ffmpeg_client::json::Json::Str(bin.to_string_lossy().to_string()).dump()
+        ),
+    )
+    .unwrap();
+
+    let exe = env!("CARGO_BIN_EXE_ffmpeg-client");
+    let out = Command::new(exe)
+        .args([
+            "--voice-file",
+            wav.to_str().unwrap(),
+            "--media",
+            media.to_str().unwrap(),
+            "--workspace",
+            dir.to_str().unwrap(),
+            "--dry-run",
+            "--json",
+        ])
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        out.status.success(),
+        "stdout={stdout}\nstderr={stderr}"
+    );
+    let parsed = ffmpeg_client::parse(&stdout).expect(&stdout);
+    assert_eq!(
+        parsed.get("voice_text").and_then(|v| v.as_str()),
+        Some("画面旋转90度")
+    );
+    assert!(stderr.contains("画面旋装九十度"), "{stderr}");
+    assert!(stderr.contains("画面旋转90度"), "{stderr}");
+    let cmd = parsed.get("command").and_then(|v| v.as_str()).unwrap_or("");
+    assert!(cmd.contains("transpose") || stdout.contains("transpose"), "{stdout}");
 }
 
 #[test]
