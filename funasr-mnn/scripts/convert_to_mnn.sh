@@ -12,6 +12,13 @@ OUT_DIR="${2:-./models}"
 shift 2 || true
 EXTRA_ARGS=("$@")
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+if command -v python3 >/dev/null 2>&1; then
+  python3 "${SCRIPT_DIR}/clear_mnn_execstack.py" || true
+elif command -v python >/dev/null 2>&1; then
+  python "${SCRIPT_DIR}/clear_mnn_execstack.py" || true
+fi
+
 CONVERT_BIN=""
 if command -v MNNConvert >/dev/null 2>&1; then
   CONVERT_BIN="MNNConvert"

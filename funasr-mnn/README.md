@@ -19,7 +19,7 @@ funasr-mnn --input speech.wav --output out.srt --model ./models
 
 ## 环境要求（仅本子项目需要）
 - **导出阶段（Python）**：`pip install funasr modelscope torch onnx`
-- **转换阶段**：MNN 源码编译出的 `MNNConvert`（或 `pip install MNN` 自带的 `mnnconvert`）
+- **转换阶段**：MNN 源码编译出的 `MNNConvert`（或 `pip install MNN` 自带的 `mnnconvert`）。Linux / glibc 2.41+ 上若报 `cannot enable executable stack`，先跑 `python scripts/clear_mnn_execstack.py`（会清掉 `_tools*.so` 等 MNN 轮子里的可执行栈标记）。
 - **编译阶段**：`cmake >= 3.16`、`g++` / `clang++` / MSVC（C++17）；传入 `-DMNN_ROOT=/path/to/MNN` 时启用真实 MNN 推理。
 
 > 量化参考：Paraformer / SenseVoice INT8/FP16 量化后模型体积约 100~200MB，输入为 `extract_speech_audio` 导出的 **16kHz 单声道 PCM S16LE WAV**。
