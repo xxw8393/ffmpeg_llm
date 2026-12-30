@@ -128,6 +128,7 @@ fn print_caps(as_json: bool) {
 fn main() {
     let args = match parse_args() { Ok(a) => a, Err(e) => { eprintln!("参数错误：{e}"); std::process::exit(2); } };
     if args.capabilities { print_caps(args.json); return; }
+    ffmpeg_client::config::apply_packaged_runtime(&args.workspace);
     if args.doctor { ffmpeg_client::doctor::run_doctor(args.json); return; }
     if let Some(patch) = &args.set_config {
         let mut cfg = ffmpeg_client::config::UserConfig::load(&args.workspace);

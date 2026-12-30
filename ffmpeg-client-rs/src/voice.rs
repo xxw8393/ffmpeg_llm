@@ -22,11 +22,26 @@ pub fn resolve_asr_bin(configured: &str) -> String {
 }
 
 pub fn asr_config_from_workspace(workspace: impl AsRef<Path>) -> LocalAsrConfig {
+    let workspace = workspace.as_ref();
     let cfg = UserConfig::load(workspace);
-    let mut asr = LocalAsrConfig::new(resolve_asr_bin(&cfg.asr_bin));
+    let mut asr_bin = resolve_asr_bin(&cfg.asr_bin);
+    if asr_bin != "funasr-mnn" {
+        asr_bin = crate::config::resolve_workspace_path(workspace, &asr_bin, false);
+    } else {
+        let packaged = workspace
+            .parent()
+            .unwrap_or(workspace)
+            .join("bin")
+            .join(if cfg!(windows) { "funasr-mnn.exe" } else { "funasr-mnn" });
+        if packaged.is_file() {
+            asr_bin = packaged.to_string_lossy().to_string();
+        }
+    }
+    let mut asr = LocalAsrConfig::new(asr_bin);
     asr.enhance_audio = false;
-    if !cfg.asr_model_dir.trim().is_empty() {
-        asr = asr.with_model_dir(cfg.asr_model_dir);
+    let model_dir = crate::config::resolve_workspace_path(workspace, &cfg.asr_model_dir, true);
+    if !model_dir.trim().is_empty() {
+        asr = asr.with_model_dir(model_dir);
     }
     if !cfg.asr_language.trim().is_empty() {
         asr = asr.with_language(cfg.asr_language);

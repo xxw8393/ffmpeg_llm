@@ -18,7 +18,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
-from .runner import FFMPEG, probe
+from .runner import ffmpeg_bin, probe
 from .schema import BlurRegion
 
 
@@ -39,7 +39,7 @@ def extract_frames(video_path: str | Path, timestamps: list[float],
     frames: list[Path] = []
     for i, ts in enumerate(timestamps):
         dst = out / f"frame_{i:02d}.jpg"
-        argv = [FFMPEG, "-hide_banner", "-loglevel", "error", "-y",
+        argv = [ffmpeg_bin(), "-hide_banner", "-loglevel", "error", "-y",
                 "-ss", f"{ts:.3f}", "-i", str(video_path),
                 "-frames:v", "1", "-q:v", "3", str(dst)]
         try:

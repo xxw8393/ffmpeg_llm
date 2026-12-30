@@ -60,6 +60,9 @@ def main(argv: list[str] | None = None) -> int:
                     help="覆盖 Plan 的后端选择；local 会连带清掉 cloud_op")
     args = ap.parse_args(argv)
 
+    from .config import apply_packaged_runtime
+    apply_packaged_runtime(args.workspace)
+
     if args.doctor:
         from .doctor import run_doctor
         return run_doctor(as_json=args.json)

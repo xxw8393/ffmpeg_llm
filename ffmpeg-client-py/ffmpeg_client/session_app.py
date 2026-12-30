@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import unquote, urlparse
 
-from .runner import FFMPEG, extract_speech_audio
+from .runner import extract_speech_audio
 from .session import Session
 from .voice import asr_config_from_workspace, normalize_voice_prompt, transcribe_wav_raw
 
@@ -205,6 +205,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--desktop", action="store_true", help="打开独立桌面窗口")
     ap.add_argument("--no-open", action="store_true")
     args = ap.parse_args(argv)
+    from .config import apply_packaged_runtime
+    apply_packaged_runtime(args.workspace)
     server = make_server(args.workspace, args.host, args.port)
     url = f"http://{args.host}:{args.port}/"
     thread = threading.Thread(target=server.serve_forever, daemon=True)

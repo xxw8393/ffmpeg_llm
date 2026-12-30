@@ -1,0 +1,18 @@
+# Converted ASR weights stay out of git; GitHub keeps the backup release.
+funasr-mnn/models/*.mnn
+funasr-mnn/models-small/
+funasr-mnn/models-large/
+funasr-mnn/onnx/
+funasr-mnn/onnx-small/
+funasr-mnn/onnx-large/
+funasr-mnn/.mnn-sdk/
+
+dist/
+docs/superpowers/
+**/__pycache__/
+*.pyc
+ffmpeg-client-rs/target/
+ffmpeg-client-rs/_test_*/
+ffmpeg-client-rs/_cloud_*/
+ffmpeg-client-py/ffmpeg_client/desktop_host
+ffmpeg-client-rs/Cargo.lock

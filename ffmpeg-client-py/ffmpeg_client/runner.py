@@ -8,8 +8,17 @@ from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
 
-FFMPEG = os.environ.get("FFMPEG_BIN", "ffmpeg")
-FFPROBE = os.environ.get("FFPROBE_BIN", "ffprobe")
+def ffmpeg_bin() -> str:
+    return os.environ.get("FFMPEG_BIN", "ffmpeg")
+
+
+def ffprobe_bin() -> str:
+    return os.environ.get("FFPROBE_BIN", "ffprobe")
+
+
+# 兼容旧测试与示例：模块导入时的默认名。运行时请走 ffmpeg_bin() / ffprobe_bin()。
+FFMPEG = ffmpeg_bin()
+FFPROBE = ffprobe_bin()
 
 
 @dataclass
@@ -84,7 +93,7 @@ def probe(path: str | Path, timeout: int = 20) -> MediaInfo:
     p = str(path)
     if not os.path.isfile(p):
         return MediaInfo(path=p)
-    argv = [FFPROBE, "-v", "error", "-show_format", "-show_streams", "-of", "json", p]
+    argv = [ffprobe_bin(), "-v", "error", "-show_format", "-show_streams", "-of", "json", p]
     try:
         r = subprocess.run(argv, shell=False, capture_output=True, text=True, timeout=timeout)
         if r.returncode != 0:
@@ -148,7 +157,7 @@ def probe(path: str | Path, timeout: int = 20) -> MediaInfo:
 def available_encoders() -> frozenset[str]:
     """一次探测本机可用编码器，用于硬件编码不可用时的自动回退。"""
     try:
-        r = subprocess.run([FFMPEG, "-hide_banner", "-encoders"],
+        r = subprocess.run([ffmpeg_bin(), "-hide_banner", "-encoders"],
                            shell=False, capture_output=True, text=True, timeout=15)
         names = set()
         for line in r.stdout.splitlines():
@@ -163,7 +172,7 @@ def available_encoders() -> frozenset[str]:
 @lru_cache(maxsize=16)
 def hw_encoder_usable(enc: str) -> bool:
     """注册表里有 h264_nvenc 不代表机器有 GPU。真编一帧才知道。"""
-    argv = [FFMPEG, "-hide_banner", "-loglevel", "error", "-y",
+    argv = [ffmpeg_bin(), "-hide_banner", "-loglevel", "error", "-y",
             "-f", "lavfi", "-i", "color=c=black:s=64x64:r=1:d=1",
             "-frames:v", "1", "-c:v", enc, "-f", "null", "-"]
     try:
@@ -191,7 +200,7 @@ class RunResult:
 
 
 def _run_one(argv: list[str], output_path: str, timeout: int) -> RunResult:
-    if not argv or argv[0] != FFMPEG:
+    if not argv or argv[0] != ffmpeg_bin():
         return RunResult(ok=False, argv=argv, error="拒绝执行非 FFmpeg 命令")
     try:
         r = subprocess.run(
@@ -199,7 +208,7 @@ def _run_one(argv: list[str], output_path: str, timeout: int) -> RunResult:
             timeout=timeout, check=False,
         )
     except FileNotFoundError:
-        return RunResult(ok=False, argv=argv, error=f"找不到 {FFMPEG}，请先安装 FFmpeg")
+        return RunResult(ok=False, argv=argv, error=f"找不到 {ffmpeg_bin()}，请先安装 FFmpeg")
     except subprocess.TimeoutExpired:
         return RunResult(ok=False, argv=argv, error=f"执行超时（>{timeout}s）")
     except OSError as e:
@@ -246,7 +255,7 @@ def run_commands(commands: list[list[str]], output_paths: list[str],
 
 def keyframe_times(path: str | Path, timeout: int = 20) -> list[float]:
     """读取视频里真正落下的 I 帧时间戳，用来验证强制关键帧是否生效。"""
-    argv = [FFPROBE, "-v", "error", "-select_streams", "v:0",
+    argv = [ffprobe_bin(), "-v", "error", "-select_streams", "v:0",
             "-skip_frame", "nokey", "-show_entries", "frame=best_effort_timestamp_time",
             "-of", "csv=p=0", str(path)]
     try:
@@ -347,7 +356,7 @@ def detect_silence(path: str | Path, noise_db: float = -35.0,
     if not os.path.isfile(p):
         return []
     info = probe(p)
-    argv = [FFMPEG, "-hide_banner", "-i", p,
+    argv = [ffmpeg_bin(), "-hide_banner", "-i", p,
             "-af", f"silencedetect=noise={noise_db}dB:d={min_duration}",
             "-f", "null", "-"]
     try:
@@ -361,7 +370,7 @@ def detect_silence(path: str | Path, noise_db: float = -35.0,
 def run_with_progress(argv: list[str], output_path: str = "",
                       timeout: int = 900, on_progress=None) -> RunResult:
     """使用 -progress pipe:1 执行 FFmpeg，并按行回调进度字典。"""
-    if not argv or argv[0] != FFMPEG:
+    if not argv or argv[0] != ffmpeg_bin():
         return RunResult(ok=False, argv=argv, error="拒绝执行非 FFmpeg 命令")
     cmd = list(argv)
     if "-progress" not in cmd:
@@ -371,7 +380,7 @@ def run_with_progress(argv: list[str], output_path: str = "",
             cmd, shell=False, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
         )
     except FileNotFoundError:
-        return RunResult(ok=False, argv=cmd, error=f"找不到 {FFMPEG}，请先安装 FFmpeg")
+        return RunResult(ok=False, argv=cmd, error=f"找不到 {ffmpeg_bin()}，请先安装 FFmpeg")
     except OSError as e:
         return RunResult(ok=False, argv=cmd, error=f"执行失败：{e}")
 
@@ -419,7 +428,7 @@ def detect_black(path: str | Path, min_duration: float = 0.5,
     p = str(path)
     if not os.path.isfile(p):
         return []
-    argv = [FFMPEG, "-hide_banner", "-i", p,
+    argv = [ffmpeg_bin(), "-hide_banner", "-i", p,
             "-vf", f"blackdetect=d={min_duration}:pic_th={pic_th}",
             "-an", "-f", "null", "-"]
     try:
@@ -433,7 +442,7 @@ def detect_black(path: str | Path, min_duration: float = 0.5,
 def extract_subtitles(src: str | Path, dst: str | Path,
                       stream_index: int = 0, timeout: int = 120) -> RunResult:
     """提取内嵌字幕轨到 .srt / .ass 文件。"""
-    argv = [FFMPEG, "-hide_banner", "-y", "-i", str(src),
+    argv = [ffmpeg_bin(), "-hide_banner", "-y", "-i", str(src),
             "-map", f"0:s:{stream_index}", str(dst)]
     return _run_one(argv, str(dst), timeout)
 
@@ -442,7 +451,7 @@ def extract_speech_audio(src: str | Path, dst: str | Path,
                          sample_rate: int = 16000, channels: int = 1,
                          enhance: bool = False, timeout: int = 180) -> RunResult:
     """从视频抽取适合 ASR（如 FunASR / MNN / Whisper）的单声道 16kHz PCM S16LE WAV 语音音频。"""
-    argv = [FFMPEG, "-hide_banner", "-y", "-i", str(src), "-vn"]
+    argv = [ffmpeg_bin(), "-hide_banner", "-y", "-i", str(src), "-vn"]
     if enhance:
         argv += ["-af", "highpass=f=80,afftdn=nf=-25"]
     argv += ["-ac", str(channels), "-ar", str(sample_rate), "-c:a", "pcm_s16le", str(dst)]

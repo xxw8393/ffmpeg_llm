@@ -1,12 +1,19 @@
 #!/usr/bin/env bash
-# Assemble a Windows x86_64 package from the Mac cross-build.
-# Does not download FFmpeg / MNN / Ollama. Drop those binaries into dist later.
+# Assemble Windows x86_64 packages from the Mac cross-build.
+# --flavor rust|py|both (default both). Does not download FFmpeg / MNN / Ollama.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-OUT="${ROOT}/dist/ffmpeg-llm-windows-x86_64-full"
 EXE="${ROOT}/ffmpeg-client-rs/target/x86_64-pc-windows-gnu/release/ffmpeg-client.exe"
 MODELS="${ROOT}/funasr-mnn/models"
+FLAVOR="both"
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --flavor) FLAVOR="$2"; shift 2 ;;
+    *) echo "unknown arg: $1" >&2; exit 2 ;;
+  esac
+done
 
 if [ ! -f "${EXE}" ]; then
   echo "error: missing ${EXE}" >&2
@@ -19,61 +26,72 @@ for f in model.mnn tokens.json am.mvn; do
   fi
 done
 
-rm -rf "${OUT}"
-mkdir -p "${OUT}/bin" "${OUT}/asr/models" "${OUT}/python" "${OUT}/workspace"
-
-cp "${EXE}" "${OUT}/bin/ffmpeg-client.exe"
-cp -R "${ROOT}/ffmpeg-client-py/ffmpeg_client" "${OUT}/python/ffmpeg_client"
-find "${OUT}/python/ffmpeg_client" -name '__pycache__' -type d -prune -exec rm -rf {} +
-find "${OUT}/python/ffmpeg_client" -name 'desktop_host' -type f -delete
-cp "${ROOT}/SKILL.md" "${OUT}/SKILL.md"
-cp "${ROOT}/packaging/windows/README.md" "${OUT}/README.md"
-cp "${MODELS}/model.mnn" "${MODELS}/tokens.json" "${MODELS}/am.mvn" "${OUT}/asr/models/"
-if [ -f "${ROOT}/funasr-mnn/models/config.yaml" ]; then
-  cp "${ROOT}/funasr-mnn/models/config.yaml" "${OUT}/asr/models/"
-fi
-
-# Optional local Windows binaries if the user already has them.
-for name in ffmpeg.exe ffprobe.exe; do
-  if [ -f "${ROOT}/dist/windows-runtime/${name}" ]; then
-    cp "${ROOT}/dist/windows-runtime/${name}" "${OUT}/bin/${name}"
+copy_common() {
+  local out="$1"
+  rm -rf "${out}"
+  mkdir -p "${out}/bin" "${out}/asr/models" "${out}/workspace"
+  cp "${MODELS}/model.mnn" "${MODELS}/tokens.json" "${MODELS}/am.mvn" "${out}/asr/models/"
+  if [ -f "${MODELS}/config.yaml" ]; then
+    cp "${MODELS}/config.yaml" "${out}/asr/models/"
   fi
-done
-if [ -f "${ROOT}/dist/windows-runtime/funasr-mnn.exe" ]; then
-  cp "${ROOT}/dist/windows-runtime/funasr-mnn.exe" "${OUT}/bin/funasr-mnn.exe"
-fi
-if [ -f "${ROOT}/dist/windows-runtime/MNN.dll" ]; then
-  cp "${ROOT}/dist/windows-runtime/MNN.dll" "${OUT}/bin/MNN.dll"
-fi
-
-cat > "${OUT}/workspace/config.json" << 'EOF'
-{
-  "llm_base_url": "http://127.0.0.1:11434/v1",
-  "llm_model": "qwen2.5:7b",
-  "llm_api_key": "",
-  "asr_bin": "",
-  "asr_model_dir": "",
-  "ffmpeg_bin": "",
-  "ffprobe_bin": ""
-}
-EOF
-
-python3 - << PY
+  cp "${ROOT}/SKILL.md" "${out}/SKILL.md"
+  for name in ffmpeg.exe ffprobe.exe funasr-mnn.exe MNN.dll; do
+    if [ -f "${ROOT}/dist/windows-runtime/${name}" ]; then
+      cp "${ROOT}/dist/windows-runtime/${name}" "${out}/bin/${name}"
+    fi
+  done
+  python3 - << PY
 from pathlib import Path
 import json
-out = Path("${OUT}")
-cfg_path = out / "workspace" / "config.json"
-cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+out = Path("${out}")
 bin_dir = out / "bin"
-cfg["ffmpeg_bin"] = "ffmpeg.exe" if (bin_dir / "ffmpeg.exe").is_file() else ""
-cfg["ffprobe_bin"] = "ffprobe.exe" if (bin_dir / "ffprobe.exe").is_file() else ""
-cfg["asr_bin"] = "funasr-mnn.exe" if (bin_dir / "funasr-mnn.exe").is_file() else "funasr-mnn"
-cfg["asr_model_dir"] = "asr\\\\models"
-cfg_path.write_text(json.dumps(cfg, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-print("wrote", cfg_path)
+cfg = {
+    "llm_base_url": "http://127.0.0.1:11434/v1",
+    "llm_model": "qwen2.5:7b",
+    "llm_api_key": "",
+    "asr_bin": "bin\\\\funasr-mnn.exe" if (bin_dir / "funasr-mnn.exe").is_file() else "funasr-mnn",
+    "asr_model_dir": "asr\\\\models",
+    "ffmpeg_bin": "ffmpeg.exe" if (bin_dir / "ffmpeg.exe").is_file() else "",
+    "ffprobe_bin": "ffprobe.exe" if (bin_dir / "ffprobe.exe").is_file() else "",
+}
+(out / "workspace" / "config.json").write_text(json.dumps(cfg, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 PY
+}
 
-cat > "${OUT}/start-session.bat" << 'EOF'
+pack_rust() {
+  local out="${ROOT}/dist/ffmpeg-llm-rust-windows-x86_64-full"
+  copy_common "${out}"
+  cp "${EXE}" "${out}/bin/ffmpeg-client.exe"
+  cp "${ROOT}/packaging/windows/README-rust.md" "${out}/README.md"
+  cat > "${out}/ffmpeg-client.bat" << 'EOF'
+@echo off
+setlocal
+cd /d "%~dp0"
+set "PATH=%~dp0bin;%PATH%"
+set "FFMPEG_LLM_BASE_URL=http://127.0.0.1:11434/v1"
+set "FFMPEG_LLM_MODEL=qwen2.5:7b"
+set "FFMPEG_BIN=%~dp0bin\ffmpeg.exe"
+set "FFPROBE_BIN=%~dp0bin\ffprobe.exe"
+"%~dp0bin\ffmpeg-client.exe" %* --base-url http://127.0.0.1:11434/v1 --model qwen2.5:7b --workspace "%~dp0workspace"
+EOF
+  (
+    cd "${ROOT}/dist"
+    rm -f ffmpeg-llm-rust-windows-x86_64-full.zip
+    zip -qry ffmpeg-llm-rust-windows-x86_64-full.zip ffmpeg-llm-rust-windows-x86_64-full
+  )
+  echo "packed ${out}"
+  echo "zip    ${ROOT}/dist/ffmpeg-llm-rust-windows-x86_64-full.zip"
+}
+
+pack_py() {
+  local out="${ROOT}/dist/ffmpeg-llm-py-windows-x86_64-full"
+  copy_common "${out}"
+  mkdir -p "${out}/python"
+  cp -R "${ROOT}/ffmpeg-client-py/ffmpeg_client" "${out}/python/ffmpeg_client"
+  find "${out}/python/ffmpeg_client" -name '__pycache__' -type d -prune -exec rm -rf {} +
+  find "${out}/python/ffmpeg_client" -name 'desktop_host' -type f -delete
+  cp "${ROOT}/packaging/windows/README-py.md" "${out}/README.md"
+  cat > "${out}/start-session.bat" << 'EOF'
 @echo off
 setlocal
 cd /d "%~dp0"
@@ -102,8 +120,7 @@ if errorlevel 1 (
 set "PYTHONPATH=%~dp0python"
 %PYEXE% -m ffmpeg_client.session_app --workspace "%~dp0workspace" --desktop
 EOF
-
-cat > "${OUT}/ffmpeg-client.bat" << 'EOF'
+  cat > "${out}/ffmpeg-client.bat" << 'EOF'
 @echo off
 setlocal
 cd /d "%~dp0"
@@ -112,40 +129,29 @@ set "FFMPEG_LLM_BASE_URL=http://127.0.0.1:11434/v1"
 set "FFMPEG_LLM_MODEL=qwen2.5:7b"
 set "FFMPEG_BIN=%~dp0bin\ffmpeg.exe"
 set "FFPROBE_BIN=%~dp0bin\ffprobe.exe"
-"%~dp0bin\ffmpeg-client.exe" %* --base-url http://127.0.0.1:11434/v1 --model qwen2.5:7b --workspace "%~dp0workspace"
-EOF
-
-cat > "${OUT}/使用说明.txt" << 'EOF'
-ffmpeg-llm Windows 完整版（Ollama）
-
-1. 安装并启动 Ollama：https://ollama.com
-2. 拉取模型：
-   ollama pull qwen2.5:7b
-3. 确认本目录 bin\ 下有：
-   ffmpeg-client.exe
-   ffmpeg.exe
-   ffprobe.exe
-   funasr-mnn.exe   （语音口令需要）
-   MNN.dll          （若 funasr-mnn.exe 动态链接）
-4. 双击 start-session.bat 打开指令会话窗口。
-   命令行：ffmpeg-client.bat "画面旋转 90 度" --media in.mp4
-
-Windows 默认走本机 Ollama：http://127.0.0.1:11434/v1 ，模型 qwen2.5:7b。
-详细用法和能力范围见同目录 README.md。
-EOF
-
-(
-  cd "${ROOT}/dist"
-  rm -f ffmpeg-llm-windows-x86_64-full.zip
-  zip -qry ffmpeg-llm-windows-x86_64-full.zip ffmpeg-llm-windows-x86_64-full
+set "PYEXE="
+where python >nul 2>nul && set "PYEXE=python"
+if not defined PYEXE where py >nul 2>nul && set "PYEXE=py -3"
+if not defined PYEXE (
+  echo 需要本机已安装 Python 3，并加入 PATH。
+  exit /b 1
 )
+set "PYTHONPATH=%~dp0python"
+%PYEXE% -m ffmpeg_client.cli %* --base-url http://127.0.0.1:11434/v1 --model qwen2.5:7b --workspace "%~dp0workspace"
+EOF
+  (
+    cd "${ROOT}/dist"
+    rm -f ffmpeg-llm-py-windows-x86_64-full.zip
+    zip -qry ffmpeg-llm-py-windows-x86_64-full.zip ffmpeg-llm-py-windows-x86_64-full
+  )
+  echo "packed ${out}"
+  echo "zip    ${ROOT}/dist/ffmpeg-llm-py-windows-x86_64-full.zip"
+}
 
-echo "packed ${OUT}"
-echo "zip    ${ROOT}/dist/ffmpeg-llm-windows-x86_64-full.zip"
-ls -lh "${OUT}/bin/ffmpeg-client.exe" "${OUT}/asr/models/model.mnn" "${ROOT}/dist/ffmpeg-llm-windows-x86_64-full.zip"
-if [ ! -f "${OUT}/bin/ffmpeg.exe" ]; then
-  echo "note: ffmpeg.exe / ffprobe.exe not bundled yet"
-fi
-if [ ! -f "${OUT}/bin/funasr-mnn.exe" ]; then
-  echo "note: funasr-mnn.exe not bundled yet"
-fi
+mkdir -p "${ROOT}/dist"
+case "${FLAVOR}" in
+  rust) pack_rust ;;
+  py) pack_py ;;
+  both) pack_rust; pack_py ;;
+  *) echo "error: --flavor must be rust, py, or both" >&2; exit 2 ;;
+esac

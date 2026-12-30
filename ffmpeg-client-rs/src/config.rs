@@ -6,6 +6,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::json::{jobj, jopt_num, jstr, Json};
+use crate::runner::{set_ffmpeg_bin, set_ffprobe_bin};
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct UserConfig {
@@ -93,6 +94,67 @@ impl UserConfig {
             ("ffprobe_bin", jstr(&self.ffprobe_bin)),
             ("denoise_model", jstr(&self.denoise_model)),
         ])
+    }
+}
+
+pub fn resolve_workspace_path(workspace: impl AsRef<Path>, configured: &str, expect_dir: bool) -> String {
+    let raw = configured.trim();
+    if raw.is_empty() {
+        return String::new();
+    }
+    let path = PathBuf::from(raw);
+    if path.exists() {
+        return path.to_string_lossy().to_string();
+    }
+    let ws = workspace.as_ref();
+    let bases = [ws.to_path_buf(), ws.parent().unwrap_or(ws).to_path_buf()];
+    for base in bases {
+        let cand = base.join(raw);
+        if expect_dir && cand.is_dir() {
+            return cand.to_string_lossy().to_string();
+        }
+        if !expect_dir && cand.is_file() {
+            return cand.to_string_lossy().to_string();
+        }
+        if cand.exists() {
+            return cand.to_string_lossy().to_string();
+        }
+    }
+    raw.to_string()
+}
+
+pub fn apply_packaged_runtime(workspace: impl AsRef<Path>) {
+    let ws = workspace.as_ref();
+    let pkg = ws.parent().unwrap_or(ws);
+    let bin_dir = pkg.join("bin");
+    if bin_dir.is_dir() {
+        let current = std::env::var("PATH").unwrap_or_default();
+        let sep = if cfg!(windows) { ';' } else { ':' };
+        let prefix = bin_dir.to_string_lossy().to_string();
+        if !current.split(sep).any(|p| p == prefix) {
+            let joined = if current.is_empty() {
+                prefix
+            } else {
+                format!("{prefix}{sep}{current}")
+            };
+            unsafe { std::env::set_var("PATH", joined); }
+        }
+    }
+
+    let cfg = UserConfig::load(ws);
+    let ffmpeg_name = if cfg!(windows) { "ffmpeg.exe" } else { "ffmpeg" };
+    let ffprobe_name = if cfg!(windows) { "ffprobe.exe" } else { "ffprobe" };
+    let ffmpeg = resolve_workspace_path(ws, &cfg.ffmpeg_bin, false);
+    let ffprobe = resolve_workspace_path(ws, &cfg.ffprobe_bin, false);
+    if !ffmpeg.is_empty() && Path::new(&ffmpeg).is_file() {
+        set_ffmpeg_bin(ffmpeg);
+    } else if bin_dir.join(ffmpeg_name).is_file() {
+        set_ffmpeg_bin(bin_dir.join(ffmpeg_name).to_string_lossy().to_string());
+    }
+    if !ffprobe.is_empty() && Path::new(&ffprobe).is_file() {
+        set_ffprobe_bin(ffprobe);
+    } else if bin_dir.join(ffprobe_name).is_file() {
+        set_ffprobe_bin(bin_dir.join(ffprobe_name).to_string_lossy().to_string());
     }
 }
 

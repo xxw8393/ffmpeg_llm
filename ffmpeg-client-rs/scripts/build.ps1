@@ -35,6 +35,7 @@ if ($WithFFmpeg) {
     $Pack = Join-Path $RepoRoot "scripts\pack_windows_full.ps1"
     Write-Host "Downloading full-featured FFmpeg..."
     $BinDir = & $Fetch -OutDir (Join-Path $env:TEMP "ffmpeg-llm-full") | Select-Object -Last 1
-    & $Pack -RepoRoot $RepoRoot -ClientExe $Src -FFmpegBinDir $BinDir -OutDir (Join-Path $RepoRoot "dist\ffmpeg-llm-windows-x86_64-full")
-    Write-Host "Done: $(Join-Path $RepoRoot 'dist\ffmpeg-llm-windows-x86_64-full.zip')"
+    & $Pack -RepoRoot $RepoRoot -ClientExe $Src -FFmpegBinDir $BinDir -Flavor both
+    Write-Host "Done: $(Join-Path $RepoRoot 'dist\ffmpeg-llm-rust-windows-x86_64-full.zip')"
+    Write-Host "Done: $(Join-Path $RepoRoot 'dist\ffmpeg-llm-py-windows-x86_64-full.zip')"
 }

@@ -2,8 +2,10 @@ name: Build ffmpeg-client (Windows / Linux / macOS)
 
 # 在 GitHub Actions 上安装 FFmpeg、跑全量 cargo test 并编译 ffmpeg-client-rs。
 # 产出：
+#   - 三端完整包，Rust / Python 分开，解压即用，含全功能 FFmpeg + MNN ASR：
+#       ffmpeg-llm-rust-{windows-x86_64-full.zip,macos-arm64-full.tar.gz,linux-x86_64-full.tar.gz}
+#       ffmpeg-llm-py-{windows-x86_64-full.zip,macos-arm64-full.tar.gz,linux-x86_64-full.tar.gz}
 #   - 三端轻量单二进制：ffmpeg-client-{windows-x86_64.exe,linux-x86_64,macos-arm64}
-#   - Windows 完整包：ffmpeg-llm-windows-x86_64-full.zip（full FFmpeg + 会话 UI + Ollama 默认）
 #   - Windows 一体包：ffmpeg-client-windows-x86_64-with-ffmpeg.zip（client + full ffmpeg/ffprobe）
 # 手动触发（workflow_dispatch）会上传 Artifact；打 v* tag 推送会自动发布 GitHub Release。
 
@@ -13,7 +15,77 @@ on:
     tags: ['v*']
 
 jobs:
+  prepare-asr:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Reuse GitHub ASR backup if present
+        id: backup
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          if bash scripts/fetch_asr_models_backup.sh funasr-mnn/models; then
+            echo "reused=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "reused=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Convert FunASR to MNN on GitHub
+        if: steps.backup.outputs.reused != 'true'
+        working-directory: funasr-mnn
+        run: |
+          python -m pip install --upgrade pip
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install funasr modelscope onnx MNN
+          python scripts/clear_mnn_execstack.py
+          python scripts/export_funasr_onnx.py \
+            --model iic/speech_paraformer_asr_nat-zh-cn-16k-common-vocab8358-tensorflow1 \
+            --out ./onnx \
+            --allow-download
+          bash scripts/convert_to_mnn.sh ./onnx ./models --weight-quant-bits 8
+          bash scripts/collect_mnn_bundle.sh ./onnx ./models
+
+      - name: Pack ASR backup zip
+        run: |
+          mkdir -p dist
+          python - << 'PY'
+          import zipfile
+          from pathlib import Path
+          src = Path("funasr-mnn/models")
+          dest = Path("dist/funasr-paraformer-small-mnn.zip")
+          with zipfile.ZipFile(dest, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+              for name in ("model.mnn", "tokens.json", "am.mvn"):
+                  zf.write(src / name, name)
+          print("wrote", dest, dest.stat().st_size)
+          PY
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: funasr-paraformer-small-mnn
+          path: dist/funasr-paraformer-small-mnn.zip
+
+      - name: Keep converted model as GitHub backup
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: asr-paraformer-small
+          name: Paraformer-small MNN backup
+          body: |
+            GitHub 转换出的 Paraformer-small INT8 MNN 备用包。
+            含 model.mnn / tokens.json / am.mvn，供 Windows 完整包直接取用。
+          files: dist/funasr-paraformer-small-mnn.zip
+          fail_on_unmatched_files: true
+
   build:
+    needs: prepare-asr
+    timeout-minutes: 180
     strategy:
       fail-fast: false
       matrix:
@@ -67,14 +139,82 @@ jobs:
           New-Item -ItemType Directory -Force -Path dist | Out-Null
           Copy-Item "${{ matrix.bin }}" "dist/${{ matrix.artifact }}" -Force
 
-      - name: Bundle Windows complete package (full FFmpeg)
+      - uses: actions/download-artifact@v4
+        with:
+          name: funasr-paraformer-small-mnn
+          path: asr-backup
+
+      - name: Unpack GitHub ASR backup (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $zip = "asr-backup/funasr-paraformer-small-mnn.zip"
+          if (-not (Test-Path $zip)) { throw "missing ASR backup zip" }
+          Expand-Archive -Path $zip -DestinationPath "funasr-mnn/models" -Force
+          foreach ($name in @("model.mnn", "tokens.json", "am.mvn")) {
+            $path = Join-Path "funasr-mnn/models" $name
+            if (-not (Test-Path $path)) { throw "ASR backup missing $name" }
+          }
+
+      - name: Unpack GitHub ASR backup (Unix)
+        if: runner.os != 'Windows'
+        run: |
+          python3 - << 'PY'
+          import zipfile
+          from pathlib import Path
+          zpath = Path("asr-backup/funasr-paraformer-small-mnn.zip")
+          if not zpath.is_file():
+              raise SystemExit("missing ASR backup zip")
+          out = Path("funasr-mnn/models")
+          out.mkdir(parents=True, exist_ok=True)
+          with zipfile.ZipFile(zpath) as zf:
+              zf.extractall(out)
+          for name in ("model.mnn", "tokens.json", "am.mvn"):
+              p = out / name
+              if not p.is_file() or p.stat().st_size <= 0:
+                  raise SystemExit(f"ASR backup missing {name}")
+          print("unpacked ASR backup")
+          PY
+
+      - name: Download full FFmpeg (Unix)
+        if: runner.os != 'Windows'
+        run: |
+          bin_dir="$(bash scripts/fetch_unix_ffmpeg_full.sh "$RUNNER_TEMP/ffmpeg-full" | tail -n 1)"
+          if [ -z "$bin_dir" ]; then
+            echo "full FFmpeg bin dir was empty" >&2
+            exit 1
+          fi
+          echo "FFMPEG_BIN_DIR=$bin_dir" >> "$GITHUB_ENV"
+          echo "$bin_dir" >> "$GITHUB_PATH"
+
+      - name: Build Windows funasr-mnn with MNN
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          & "$env:GITHUB_WORKSPACE\scripts\build_windows_funasr_mnn.ps1" -RepoRoot "$env:GITHUB_WORKSPACE"
+
+      - name: Build Unix funasr-mnn with MNN
+        if: runner.os != 'Windows'
+        run: bash scripts/build_unix_funasr_mnn.sh "$RUNNER_TEMP/ffmpeg-llm-mnn-unix"
+
+      - name: Bundle Windows complete packages (Rust and Python)
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           & "$env:GITHUB_WORKSPACE\scripts\pack_windows_full.ps1" `
             -RepoRoot "$env:GITHUB_WORKSPACE" `
             -ClientExe "${{ matrix.bin }}" `
-            -FFmpegBinDir "$env:FFMPEG_BIN_DIR"
+            -FFmpegBinDir "$env:FFMPEG_BIN_DIR" `
+            -Flavor both
+
+      - name: Bundle Unix complete packages (Rust and Python)
+        if: runner.os != 'Windows'
+        run: |
+          bash scripts/pack_unix_full.sh \
+            --client "${{ matrix.bin }}" \
+            --ffmpeg-bin-dir "$FFMPEG_BIN_DIR" \
+            --asr-bin dist/unix-runtime/funasr-mnn \
+            --flavor both
 
       - uses: actions/upload-artifact@v4
         with:
@@ -84,8 +224,38 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: runner.os == 'Windows'
         with:
-          name: ffmpeg-llm-windows-x86_64-full
-          path: dist/ffmpeg-llm-windows-x86_64-full.zip
+          name: ffmpeg-llm-rust-windows-x86_64-full
+          path: dist/ffmpeg-llm-rust-windows-x86_64-full.zip
+
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Windows'
+        with:
+          name: ffmpeg-llm-py-windows-x86_64-full
+          path: dist/ffmpeg-llm-py-windows-x86_64-full.zip
+
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'macOS'
+        with:
+          name: ffmpeg-llm-rust-macos-arm64-full
+          path: dist/ffmpeg-llm-rust-macos-arm64-full.tar.gz
+
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'macOS'
+        with:
+          name: ffmpeg-llm-py-macos-arm64-full
+          path: dist/ffmpeg-llm-py-macos-arm64-full.tar.gz
+
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Linux'
+        with:
+          name: ffmpeg-llm-rust-linux-x86_64-full
+          path: dist/ffmpeg-llm-rust-linux-x86_64-full.tar.gz
+
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Linux'
+        with:
+          name: ffmpeg-llm-py-linux-x86_64-full
+          path: dist/ffmpeg-llm-py-linux-x86_64-full.tar.gz
 
       - uses: actions/upload-artifact@v4
         if: runner.os == 'Windows'
@@ -118,6 +288,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
+          pattern: ffmpeg-*
           path: dist
           merge-multiple: true
 

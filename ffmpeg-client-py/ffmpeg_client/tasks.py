@@ -22,7 +22,7 @@ from dataclasses import dataclass, field, asdict
 from pathlib import Path
 from typing import Any
 
-from .runner import FFMPEG, probe
+from .runner import ffmpeg_bin, probe
 from .schema import CLOUD_CAPABILITIES, cloud_output_suffix
 
 TASK_STATES = ("pending", "running", "succeeded", "failed")
@@ -172,7 +172,7 @@ class MockCloudProvider(CloudProvider):
             raise FileNotFoundError(f"云端任务的输入素材不存在：{src}")
 
         info = probe(src)
-        cmd: list[str] = [FFMPEG, "-hide_banner", "-loglevel", "error", "-y",
+        cmd: list[str] = [ffmpeg_bin(), "-hide_banner", "-loglevel", "error", "-y",
                           "-i", str(src)]
         if ext in ("png", "jpg", "jpeg"):
             cmd += ["-frames:v", "1", "-update", "1"]
@@ -189,7 +189,7 @@ class MockCloudProvider(CloudProvider):
                     "-preset", "ultrafast", "-crf", "32", "-pix_fmt", "yuv420p"]
         else:
             # 纯音频素材要视频类产物：造一帧黑底，保证链路仍能走完
-            cmd = [FFMPEG, "-hide_banner", "-loglevel", "error", "-y",
+            cmd = [ffmpeg_bin(), "-hide_banner", "-loglevel", "error", "-y",
                    "-f", "lavfi", "-i", "color=c=black:s=320x240:r=25:d=1",
                    "-frames:v", "1", "-c:v", "libx264", "-preset", "ultrafast",
                    "-crf", "32", "-pix_fmt", "yuv420p"]

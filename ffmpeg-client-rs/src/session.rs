@@ -55,6 +55,7 @@ impl Session {
     pub fn open(workspace: impl AsRef<Path>) -> Result<Self, String> {
         let workspace = workspace.as_ref().to_path_buf();
         std::fs::create_dir_all(&workspace).map_err(|e| format!("创建工作区失败：{e}"))?;
+        crate::config::apply_packaged_runtime(&workspace);
         let mut session = Self {
             workspace,
             state: empty_state(),

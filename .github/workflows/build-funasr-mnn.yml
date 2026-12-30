@@ -21,10 +21,18 @@ on:
           - fp16
           - weight-quant-8
           - none
+      publish_backup:
+        description: 'Publish converted Paraformer-small bundle as GitHub backup release'
+        required: true
+        default: true
+        type: boolean
 
 jobs:
   convert:
     runs-on: ubuntu-latest
+    timeout-minutes: 180
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
 
@@ -58,6 +66,9 @@ jobs:
             EXTRA="--weight-quant-bits 8"
           fi
           bash scripts/convert_to_mnn.sh ./onnx ./models $EXTRA
+          if [ "${{ inputs.model }}" = "iic/speech_paraformer_asr_nat-zh-cn-16k-common-vocab8358-tensorflow1" ]; then
+            bash scripts/collect_mnn_bundle.sh ./onnx ./models
+          fi
           echo "### Model sizes (${{ inputs.quant }})" >> "$GITHUB_STEP_SUMMARY"
           echo '```' >> "$GITHUB_STEP_SUMMARY"
           ls -lh ./onnx ./models >> "$GITHUB_STEP_SUMMARY"
@@ -69,9 +80,48 @@ jobs:
           cmake -S . -B build
           cmake --build build -j
 
+      - name: Pack converted ASR backup
+        if: ${{ inputs.model == 'iic/speech_paraformer_asr_nat-zh-cn-16k-common-vocab8358-tensorflow1' && inputs.quant == 'weight-quant-8' }}
+        run: |
+          mkdir -p dist
+          python - << 'PY'
+          import zipfile
+          from pathlib import Path
+          src = Path("funasr-mnn/models")
+          dest = Path("dist/funasr-paraformer-small-mnn.zip")
+          with zipfile.ZipFile(dest, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+              for name in ("model.mnn", "tokens.json", "am.mvn"):
+                  zf.write(src / name, name)
+          print("wrote", dest, dest.stat().st_size)
+          PY
+
       - uses: actions/upload-artifact@v4
+        if: ${{ inputs.model == 'iic/speech_paraformer_asr_nat-zh-cn-16k-common-vocab8358-tensorflow1' && inputs.quant == 'weight-quant-8' }}
+        with:
+          name: funasr-paraformer-small-mnn
+          path: |
+            dist/funasr-paraformer-small-mnn.zip
+            funasr-mnn/models/model.mnn
+            funasr-mnn/models/tokens.json
+            funasr-mnn/models/am.mvn
+            funasr-mnn/build/funasr-mnn
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ inputs.model != 'iic/speech_paraformer_asr_nat-zh-cn-16k-common-vocab8358-tensorflow1' || inputs.quant != 'weight-quant-8' }}
         with:
           name: funasr-mnn-${{ inputs.quant }}
           path: |
             funasr-mnn/models/*.mnn
             funasr-mnn/build/funasr-mnn
+
+      - name: Publish durable ASR backup release
+        if: ${{ inputs.publish_backup && inputs.model == 'iic/speech_paraformer_asr_nat-zh-cn-16k-common-vocab8358-tensorflow1' && inputs.quant == 'weight-quant-8' }}
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: asr-paraformer-small
+          name: Paraformer-small MNN backup
+          body: |
+            GitHub 转换出的 Paraformer-small INT8 MNN 备用包。
+            含 model.mnn / tokens.json / am.mvn，供 Windows 完整包直接取用。
+          files: dist/funasr-paraformer-small-mnn.zip
+          fail_on_unmatched_files: true

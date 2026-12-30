@@ -25,11 +25,13 @@ pub use json::{Json, parse, extract_object, jobj, jarr, jstr, jnum, jint,
 pub use llm::{Planner, RulePlanner, OpenAIPlanner, planner_from_env};
 pub use runner::{probe, keyframe_times, verify_output, MediaInfo, Verification,
                  Expected, available_encoders, hw_encoder_usable, pretty_argv,
-                 ffmpeg_bin, ffprobe_bin, parse_silence_intervals, detect_silence,
+                 ffmpeg_bin, ffprobe_bin, set_ffmpeg_bin, set_ffprobe_bin,
+                 clear_bin_overrides,
+                 parse_silence_intervals, detect_silence,
                  parse_black_intervals, detect_black, extract_subtitles,
                  extract_speech_audio};
 pub use schema::*;
 pub use tasks::{CloudProvider, MockCloudProvider, TaskRunner, TaskRecord,
                 task_inputs, task_output, TASK_STATES};
 
-pub const VERSION: &str = "0.3.0";
+pub const VERSION: &str = "0.3.1";

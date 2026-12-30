@@ -58,6 +58,8 @@ class Session:
     def __init__(self, workspace: str | Path, planner: Planner | None = None):
         self.workspace = Path(workspace).resolve()
         self.workspace.mkdir(parents=True, exist_ok=True)
+        from .config import apply_packaged_runtime
+        apply_packaged_runtime(self.workspace)
         self.planner = planner or planner_for_session(self.workspace)
         self.state = self._load()
 

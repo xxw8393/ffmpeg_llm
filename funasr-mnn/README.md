@@ -29,3 +29,5 @@ funasr-mnn --input speech.wav --output out.srt --model ./models
 - **推理阶段**：转换后的 Paraformer 图含 subgraph，需用 MNN Express `Module` 加载；模型目录默认 `./models`，也可由 `--model` 指定。
 
 > 默认模型是 Paraformer-small（`iic/speech_paraformer_asr_nat-zh-cn-16k-common-vocab8358-tensorflow1`）。输入为 `extract_speech_audio` 导出的 **16kHz 单声道 PCM S16LE WAV**。本机 INT8 `model.mnn` 约 69MB。
+>
+> GitHub Actions 会自己完成 FunASR → ONNX → MNN 转换，并把 `model.mnn` / `tokens.json` / `am.mvn` 存到备用 Release `asr-paraformer-small`。仓库只跟踪小文件，不把 69MB 的 `model.mnn` 放进 git。本机可用 `bash scripts/fetch_asr_models_backup.sh` 取回这份备用包。

@@ -3,7 +3,7 @@
 用自然语言驱动 FFmpeg：LLM 只输出**结构化编辑计划**，白名单编译器把它变成
 受控的 `ffmpeg argv`，执行后回读产物校验；**不会就说不会**，超出边界的需求显式拒绝。
 
-当前版本 `0.3.0`。两个目录是**逐能力对等实现**，同一套 Plan 语义、同一套安全边界、
+当前版本 `0.3.1`。两个目录是**逐能力对等实现**，同一套 Plan 语义、同一套安全边界、
 同一套五态结果、同一套双模后端：
 
 | 目录 | 语言 | 依赖 | 测试 | 演示 |
@@ -87,20 +87,45 @@ python -m ffmpeg_client.session_app --workspace ./ws --desktop
 
 - **JSON 多步 Pipeline 驱动**：两版均新增 `PipelineResult`、`run_pipeline` / `run_pipeline_json` 与 CLI `--pipeline <file>`；支持 `{ "steps": [Plan, ...] }` 或 `[Plan, ...]`，后续步骤 `sources[0].path` 为空或为 `"$prev"` 时自动衔接上一步主产物，任一步失败/不支持/云端不可用即短路返回。
 - **无 Key 本地模型链路**：两版均支持 `FFMPEG_LLM_*` 环境变量与 `OpenAIPlanner.local(base_url, model)`；CLI 只要传 `--base-url` 即自动切换 `OpenAIPlanner`，适配 Ollama / LM Studio / vLLM。
-- **三端打包与 CI 发布**：`ffmpeg-client-rs/scripts/build.sh`（Linux / macOS）、`build.ps1`（Windows）以及仓库根 `.github/workflows/build.yml`（矩阵编译 `windows-latest` / `ubuntu-latest` / `macos-latest`，`v*` tag 自动发布 GitHub Release）。Windows CI 下载 Gyan **full** 全功能 FFmpeg，产出 `ffmpeg-llm-windows-x86_64-full.zip`；默认规划走本机 Ollama `http://127.0.0.1:11434/v1` / `qwen2.5:7b`。完整包内有面向最终用户的 `README.md`。
+- **三端打包与 CI 发布**：`ffmpeg-client-rs/scripts/build.sh`（Linux / macOS）、`build.ps1`（Windows）以及仓库根 `.github/workflows/build.yml`（矩阵编译 `windows-latest` / `ubuntu-latest` / `macos-latest`，`v*` tag 自动发布 GitHub Release）。CI 下载全功能 FFmpeg，分别产出 Rust / Python 的三端完整包；Windows 默认规划走本机 Ollama `http://127.0.0.1:11434/v1` / `qwen2.5:7b`。完整包内有面向最终用户的 `README.md`。
 
 ---
 
-## Windows 完整包
+## 三端完整包
 
-给最终用户的是 GitHub Release / Actions 产物里的 `ffmpeg-llm-windows-x86_64-full.zip`。
+Rust 版和 Python 版分开打包。给最终用户的是 GitHub Release / Actions 产物，解压到本地就能用。
+
+Python 版是脚本压缩包：里面是 `ffmpeg_client` 源码，需要本机 Python 3。Rust 版是单文件客户端，不带 Python 脚本。
+
+Rust 完整包：
+
+- Windows：`ffmpeg-llm-rust-windows-x86_64-full.zip`
+- macOS：`ffmpeg-llm-rust-macos-arm64-full.tar.gz`
+- Linux：`ffmpeg-llm-rust-linux-x86_64-full.tar.gz`
+
+Python 完整包：
+
+- Windows：`ffmpeg-llm-py-windows-x86_64-full.zip`
+- macOS：`ffmpeg-llm-py-macos-arm64-full.tar.gz`
+- Linux：`ffmpeg-llm-py-linux-x86_64-full.tar.gz`
+
+每个完整包都带齐全功能 FFmpeg / FFprobe、已链接 MNN 的 `funasr-mnn`，以及 Paraformer-small 的 `model.mnn` / `am.mvn` / `tokens.json`。Python 包另外带会话窗口脚本。
+
+MNN 模型由 GitHub Actions 转换，并保存在备用 Release `asr-paraformer-small`，不必把大模型文件放进 git。
+
+Windows：
 
 1. 安装并启动 [Ollama](https://ollama.com)，执行 `ollama pull qwen2.5:7b`
-2. 会话窗口需要本机 Python 3
-3. 解压后先看包内 `README.md`，再双击 `start-session.bat`
+2. Python 包还需要本机 Python 3
+3. 解压后先看包内 `README.md`。Rust 包用 `ffmpeg-client.bat`，Python 包用 `start-session.bat`
 
-包内 `ffmpeg.exe` / `ffprobe.exe` 使用 full 构建，用来保证字幕烧录、文字叠加等能力可用。
-Ollama 和 `qwen2.5:7b` 不打进压缩包，需要在 Windows 本机安装。
+macOS / Linux：
+
+1. Python 包需要本机 Python 3
+2. 解压后先看包内 `README.md`。Rust 包用 `./ffmpeg-client.sh`，Python 包用 `./start-session.sh`
+3. 文字口令默认可直接用；要更自然的理解再接本机 Ollama 或 oMLX
+
+Ollama 和 `qwen2.5:7b` 不打进压缩包，需要在本机安装。
 
 ---
 

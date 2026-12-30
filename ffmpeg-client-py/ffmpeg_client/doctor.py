@@ -5,7 +5,7 @@ import json
 import shutil
 import subprocess
 
-from .runner import FFMPEG, FFPROBE
+from .runner import ffmpeg_bin, ffprobe_bin
 
 KEY_ENCODERS = ("libx264", "libx265", "libvpx-vp9", "libopus", "libmp3lame")
 KEY_FILTERS = (
@@ -39,10 +39,12 @@ def _check_list(bin_name: str, flag: str, names: tuple[str, ...]) -> dict[str, b
 
 
 def doctor_report() -> dict:
-    ff_ver = _first_line(FFMPEG, ["-version"])
-    fp_ver = _first_line(FFPROBE, ["-version"])
-    encs = _check_list(FFMPEG, "-encoders", KEY_ENCODERS) if ff_ver else {k: False for k in KEY_ENCODERS}
-    flts = _check_list(FFMPEG, "-filters", KEY_FILTERS) if ff_ver else {k: False for k in KEY_FILTERS}
+    ff = ffmpeg_bin()
+    fp = ffprobe_bin()
+    ff_ver = _first_line(ff, ["-version"])
+    fp_ver = _first_line(fp, ["-version"])
+    encs = _check_list(ff, "-encoders", KEY_ENCODERS) if ff_ver else {k: False for k in KEY_ENCODERS}
+    flts = _check_list(ff, "-filters", KEY_FILTERS) if ff_ver else {k: False for k in KEY_FILTERS}
     has_funasr = shutil.which("funasr-mnn") is not None
     return {
         "ffmpeg": ff_ver,

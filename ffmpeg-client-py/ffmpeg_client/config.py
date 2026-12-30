@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import asdict, dataclass
+import os
 from pathlib import Path
 from typing import Any
 
@@ -59,3 +60,54 @@ class UserConfig:
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
+
+
+def resolve_workspace_path(workspace: str | Path, configured: str, *, expect_dir: bool = False) -> str:
+    """把配置里的相对路径解析到工作区或完整包根目录。"""
+    raw = (configured or "").strip()
+    if not raw:
+        return ""
+    path = Path(raw)
+    if path.exists():
+        return str(path.resolve())
+    ws = Path(workspace).resolve()
+    for base in (ws, ws.parent):
+        cand = (base / raw).resolve()
+        if expect_dir and cand.is_dir():
+            return str(cand)
+        if not expect_dir and cand.is_file():
+            return str(cand)
+        if cand.exists():
+            return str(cand)
+    return raw
+
+
+def apply_packaged_runtime(workspace: str | Path) -> None:
+    """完整包解压后，把包内 ffmpeg / ffprobe / funasr-mnn 接到当前进程。"""
+    ws = Path(workspace).resolve()
+    pkg = ws.parent
+    bin_dir = pkg / "bin"
+    if bin_dir.is_dir():
+        current = os.environ.get("PATH", "")
+        prefix = str(bin_dir)
+        if prefix not in current.split(os.pathsep):
+            os.environ["PATH"] = prefix + os.pathsep + current
+
+    cfg = UserConfig.load(ws)
+    ffmpeg = resolve_workspace_path(ws, cfg.ffmpeg_bin)
+    ffprobe = resolve_workspace_path(ws, cfg.ffprobe_bin)
+    if ffmpeg and Path(ffmpeg).is_file():
+        os.environ["FFMPEG_BIN"] = ffmpeg
+    elif (bin_dir / ("ffmpeg.exe" if os.name == "nt" else "ffmpeg")).is_file():
+        os.environ["FFMPEG_BIN"] = str(bin_dir / ("ffmpeg.exe" if os.name == "nt" else "ffmpeg"))
+    if ffprobe and Path(ffprobe).is_file():
+        os.environ["FFPROBE_BIN"] = ffprobe
+    elif (bin_dir / ("ffprobe.exe" if os.name == "nt" else "ffprobe")).is_file():
+        os.environ["FFPROBE_BIN"] = str(bin_dir / ("ffprobe.exe" if os.name == "nt" else "ffprobe"))
+
+    try:
+        from .runner import available_encoders, hw_encoder_usable
+        available_encoders.cache_clear()
+        hw_encoder_usable.cache_clear()
+    except Exception:
+        pass

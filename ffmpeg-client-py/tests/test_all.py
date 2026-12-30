@@ -21,7 +21,7 @@ from ffmpeg_client.compiler import (compile_plan, keyframe_expr, _atempo_chain, 
                                     check_custom_filtergraph, FILTER_WHITELIST,
                                     CONTAINER_DEFAULTS, HW_ENCODER)
 from ffmpeg_client.llm import RulePlanner, extract_json, _plan_changed  # noqa: E402
-from ffmpeg_client.runner import (FFMPEG, keyframe_times, verify_output,  # noqa: E402
+from ffmpeg_client.runner import (FFMPEG, ffmpeg_bin, keyframe_times, verify_output,  # noqa: E402
                                  probe, hw_encoder_usable, available_encoders)
 
 
@@ -77,7 +77,7 @@ class TestSafety(unittest.TestCase):
                  output=Output(path="out.mp4", force_keyframes=[0, 5]))
         r = compile_plan(p, self.tmp)
         self.assertIsInstance(r.argv, list)
-        self.assertEqual(r.argv[0], FFMPEG)
+        self.assertEqual(r.argv[0], ffmpeg_bin())
         self.assertIn("-force_key_frames", r.argv)
         self.assertIn("0,5", r.argv)
         self.assertIn("-shortest", r.argv)

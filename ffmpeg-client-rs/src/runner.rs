@@ -3,11 +3,54 @@
 use crate::json::*;
 use std::path::Path;
 use std::process::{Command, Stdio};
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-pub fn ffmpeg_bin() -> String { std::env::var("FFMPEG_BIN").unwrap_or_else(|_| "ffmpeg".into()) }
-pub fn ffprobe_bin() -> String { std::env::var("FFPROBE_BIN").unwrap_or_else(|_| "ffprobe".into()) }
+static FFMPEG_OVERRIDE: Mutex<Option<String>> = Mutex::new(None);
+static FFPROBE_OVERRIDE: Mutex<Option<String>> = Mutex::new(None);
+
+pub fn set_ffmpeg_bin(path: impl Into<String>) {
+    if let Ok(mut slot) = FFMPEG_OVERRIDE.lock() {
+        *slot = Some(path.into());
+    }
+}
+
+pub fn set_ffprobe_bin(path: impl Into<String>) {
+    if let Ok(mut slot) = FFPROBE_OVERRIDE.lock() {
+        *slot = Some(path.into());
+    }
+}
+
+pub fn clear_bin_overrides() {
+    if let Ok(mut slot) = FFMPEG_OVERRIDE.lock() {
+        *slot = None;
+    }
+    if let Ok(mut slot) = FFPROBE_OVERRIDE.lock() {
+        *slot = None;
+    }
+}
+
+pub fn ffmpeg_bin() -> String {
+    if let Ok(slot) = FFMPEG_OVERRIDE.lock() {
+        if let Some(path) = slot.as_ref() {
+            if !path.is_empty() {
+                return path.clone();
+            }
+        }
+    }
+    std::env::var("FFMPEG_BIN").unwrap_or_else(|_| "ffmpeg".into())
+}
+
+pub fn ffprobe_bin() -> String {
+    if let Ok(slot) = FFPROBE_OVERRIDE.lock() {
+        if let Some(path) = slot.as_ref() {
+            if !path.is_empty() {
+                return path.clone();
+            }
+        }
+    }
+    std::env::var("FFPROBE_BIN").unwrap_or_else(|_| "ffprobe".into())
+}
 
 #[derive(Clone, Debug, Default)]
 pub struct MediaInfo {

@@ -13,7 +13,7 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .runner import FFMPEG, MediaInfo, available_encoders, hw_encoder_usable
+from .runner import MediaInfo, available_encoders, ffmpeg_bin, hw_encoder_usable
 from .schema import (Plan, Output, TextOverlay, validate, QUALITY_PRESETS,
                      EQ_PRESETS, POSITIONS)
 
@@ -724,7 +724,7 @@ def compile_plan(
                        if s.kind in ("video", "image") and resolved[i] is not None), None)
         if vi is None:
             raise ValueError("提取封面帧需要一个实体视频/图片素材，合成源（color/testsrc）不支持")
-        argv = [FFMPEG, "-hide_banner", "-y",
+        argv = [ffmpeg_bin(), "-hide_banner", "-y",
                 "-ss", _num(out.frame_at), "-i", str(resolved[vi]),
                 "-frames:v", "1", "-update", "1", "-an",
                 "-c:v", CONTAINER_DEFAULTS[fmt][0]]
@@ -739,7 +739,7 @@ def compile_plan(
     if plan.stream_copy:
         if len(plan.sources) != 1 or len(outs) > 1:
             raise ValueError("stream_copy 只支持单个输入和单个输出")
-        argv = [FFMPEG, "-hide_banner", "-y", "-i", str(resolved[0]),
+        argv = [ffmpeg_bin(), "-hide_banner", "-y", "-i", str(resolved[0]),
                 "-map", "0", "-c", "copy"]
         if not want_video:
             argv.append("-vn")
@@ -782,7 +782,7 @@ def compile_plan(
     base_duration = out.duration or (src_duration(audio_idx) if audio_idx is not None else None) or 5.0
     synth_duration = base_duration * max(1.0, 1.0 / (out.speed or 1.0))
 
-    argv: list[str] = [FFMPEG, "-hide_banner", "-y"]
+    argv: list[str] = [ffmpeg_bin(), "-hide_banner", "-y"]
     for i, s in enumerate(plan.sources):
         if s.kind == "color":
             argv += ["-f", "lavfi", "-t", _num(synth_duration),
@@ -1098,7 +1098,7 @@ def compile_plan(
     if out.two_pass:
         # 2-pass：先跑一次写日志（输出到 null），再跑第二次真正编码
         passlog = str(root / "_2pass")
-        p1 = [FFMPEG, "-hide_banner", "-y"] + base_cmd[3:]
+        p1 = [ffmpeg_bin(), "-hide_banner", "-y"] + base_cmd[3:]
         # 把最后的输出参数换成 -pass 1 + null muxer
         p1 = _strip_last_output(p1)
         p1 += ["-pass", "1", "-passlogfile", passlog, "-an", "-f", "null", "-"]

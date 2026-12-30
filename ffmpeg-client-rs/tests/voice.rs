@@ -258,6 +258,36 @@ fn resolve_asr_bin_prefers_config_then_default() {
 }
 
 #[test]
+fn packaged_runtime_resolves_relative_asr_paths() {
+    let pkg = tmp("packaged");
+    let ws = pkg.join("workspace");
+    let bindir = pkg.join("bin");
+    let models = pkg.join("asr").join("models");
+    fs::create_dir_all(&ws).unwrap();
+    fs::create_dir_all(&bindir).unwrap();
+    fs::create_dir_all(&models).unwrap();
+    let asr_name = if cfg!(windows) { "funasr-mnn.exe" } else { "funasr-mnn" };
+    let ff_name = if cfg!(windows) { "ffmpeg.exe" } else { "ffmpeg" };
+    let fp_name = if cfg!(windows) { "ffprobe.exe" } else { "ffprobe" };
+    fs::write(bindir.join(asr_name), b"asr").unwrap();
+    fs::write(bindir.join(ff_name), b"ff").unwrap();
+    fs::write(bindir.join(fp_name), b"fp").unwrap();
+    fs::write(models.join("model.mnn"), b"mnn").unwrap();
+    fs::write(
+        ws.join("config.json"),
+        format!(
+            r#"{{"asr_bin":"bin/{asr_name}","asr_model_dir":"asr/models","ffmpeg_bin":"bin/{ff_name}","ffprobe_bin":"bin/{fp_name}"}}"#
+        ),
+    )
+    .unwrap();
+    let cfg = ffmpeg_client::voice::asr_config_from_workspace(&ws);
+    assert!(cfg.bin.ends_with(asr_name), "{}", cfg.bin);
+    assert!(cfg.model_dir.as_ref().unwrap().ends_with("models"));
+    let resolved = ffmpeg_client::config::resolve_workspace_path(&ws, &format!("bin/{ff_name}"), false);
+    assert!(resolved.ends_with(ff_name), "{resolved}");
+}
+
+#[test]
 fn transcribe_wav_with_fake_asr() {
     let dir = tmp("asr");
     let wav = dir.join("cmd.wav");

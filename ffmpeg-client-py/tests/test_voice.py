@@ -13,8 +13,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from ffmpeg_client.runner import FFMPEG  # noqa: E402
+from ffmpeg_client.config import apply_packaged_runtime  # noqa: E402
+from ffmpeg_client.runner import ffmpeg_bin  # noqa: E402
 from ffmpeg_client.voice import (  # noqa: E402
+    asr_config_from_workspace,
     normalize_voice_prompt,
     record_argv_for,
     resolve_asr_bin,
@@ -138,7 +140,7 @@ class TestVoice(unittest.TestCase):
     def test_record_argv_macos_linux_windows(self):
         dst = "cmd.wav"
         mac = record_argv_for("macos", dst, None)
-        self.assertEqual(mac[0], FFMPEG)
+        self.assertEqual(mac[0], ffmpeg_bin())
         self.assertEqual(
             mac[1:],
             ["-hide_banner", "-y", "-f", "avfoundation", "-i", ":0",
@@ -236,6 +238,49 @@ class TestVoice(unittest.TestCase):
             cwd=str(ROOT), capture_output=True, text=True,
         )
         self.assertNotEqual(proc.returncode, 0)
+
+    def test_packaged_runtime_resolves_relative_asr_and_ffmpeg(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            pkg = Path(tmp)
+            ws = pkg / "workspace"
+            bindir = pkg / "bin"
+            models = pkg / "asr" / "models"
+            ws.mkdir()
+            bindir.mkdir()
+            models.mkdir(parents=True)
+            fake_ff = bindir / ("ffmpeg.exe" if os.name == "nt" else "ffmpeg")
+            fake_fp = bindir / ("ffprobe.exe" if os.name == "nt" else "ffprobe")
+            fake_asr = bindir / ("funasr-mnn.exe" if os.name == "nt" else "funasr-mnn")
+            for p in (fake_ff, fake_fp, fake_asr):
+                p.write_text("#!/bin/sh\n", encoding="utf-8")
+                p.chmod(p.stat().st_mode | stat.S_IEXEC)
+            (models / "model.mnn").write_bytes(b"mnn")
+            (ws / "config.json").write_text(
+                json.dumps({
+                    "asr_bin": "bin/funasr-mnn" if os.name != "nt" else "bin/funasr-mnn.exe",
+                    "asr_model_dir": "asr/models",
+                    "ffmpeg_bin": "bin/ffmpeg" if os.name != "nt" else "bin/ffmpeg.exe",
+                    "ffprobe_bin": "bin/ffprobe" if os.name != "nt" else "bin/ffprobe.exe",
+                }),
+                encoding="utf-8",
+            )
+            old_ff = os.environ.get("FFMPEG_BIN")
+            old_fp = os.environ.get("FFPROBE_BIN")
+            try:
+                apply_packaged_runtime(ws)
+                cfg = asr_config_from_workspace(ws)
+                self.assertEqual(Path(cfg.bin).resolve(), fake_asr.resolve())
+                self.assertEqual(Path(cfg.model_dir).resolve(), models.resolve())
+                self.assertEqual(Path(ffmpeg_bin()).resolve(), fake_ff.resolve())
+            finally:
+                if old_ff is None:
+                    os.environ.pop("FFMPEG_BIN", None)
+                else:
+                    os.environ["FFMPEG_BIN"] = old_ff
+                if old_fp is None:
+                    os.environ.pop("FFPROBE_BIN", None)
+                else:
+                    os.environ["FFPROBE_BIN"] = old_fp
 
     def test_cli_voice_requires_interactive_stdin(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -12,8 +12,17 @@ if(MNN_ROOT)
   message(STATUS "Enabling MNN runtime from ${MNN_ROOT}")
   target_compile_definitions(funasr-mnn PRIVATE HAVE_MNN=1)
   target_include_directories(funasr-mnn PRIVATE "${MNN_ROOT}/include")
-  find_library(MNN_LIB NAMES MNN PATHS "${MNN_ROOT}/lib" "${MNN_ROOT}/build" REQUIRED)
+  find_library(MNN_LIB NAMES MNN libMNN
+    PATHS
+      "${MNN_ROOT}/lib"
+      "${MNN_ROOT}/lib/Release"
+      "${MNN_ROOT}/build"
+      "${MNN_ROOT}/build/Release"
+    REQUIRED)
   target_link_libraries(funasr-mnn PRIVATE "${MNN_LIB}")
+  if(MSVC)
+    target_compile_options(funasr-mnn PRIVATE /utf-8)
+  endif()
   if(APPLE)
     target_link_libraries(funasr-mnn PRIVATE
       "-framework Foundation"
