@@ -24,6 +24,8 @@ fn usage() {
     println!("  --config             查看当前持久化配置（<workspace>/config.json）");
     println!("  --set-config <json>  增量合并并持久化配置（一次设置持续生效）");
     println!("  --pipeline <file>    按 JSON 多步流程执行（支持 {{ \"steps\": [...] }} 或 [...]）");
+    println!("  --voice              麦克风录一句口令（按回车结束），识别后执行");
+    println!("  --voice-file <wav>   从音频文件识别口令后执行（无需麦克风）");
     println!("  --mcp                启动零依赖 stdio JSON-RPC MCP Server");
     println!("  --cloud-provider <x> 云端后端：none=纯本地（默认）/ mock=本地链路桩（不联网）");
     println!("  --backend <x>        覆盖 Plan 后端：local / cloud / auto（local 会清掉 cloud_op）");
@@ -41,6 +43,8 @@ fn usage() {
     println!("  环境体检:          ffmpeg-client --doctor --json");
     println!("  查看能力清单:      ffmpeg-client --capabilities --json");
     println!("  JSON Pipeline:     ffmpeg-client --pipeline flow.json --workspace ./ws --media in.mp4 --dry-run --json");
+    println!("  语音口令:          ffmpeg-client --voice --media in.mp4 --workspace ./ws --dry-run");
+    println!("  语音文件口令:      ffmpeg-client --voice-file cmd.wav --media in.mp4 --workspace ./ws --dry-run");
     println!("  stdio MCP Server:  ffmpeg-client --mcp --workspace ./ws");
     println!("  云端链路桩:        ffmpeg-client \"把这个视频超分增强到 1080p\" --media in.mp4 --cloud-provider mock --json");
     println!();
@@ -56,7 +60,7 @@ struct Args {
     llm: bool, model: Option<String>, base_url: Option<String>, api_key: Option<String>,
     json: bool, capabilities: bool, doctor: bool, show_config: bool, set_config: Option<String>,
     mcp: bool, cloud_provider: String, backend: Option<String>,
-    pipeline: Option<String>,
+    pipeline: Option<String>, voice: bool, voice_file: Option<String>,
 }
 fn parse_args() -> Result<Args, String> {
     let raw: Vec<String> = std::env::args().skip(1).collect();
@@ -64,7 +68,7 @@ fn parse_args() -> Result<Args, String> {
         dry_run: false, llm: false, model: None, base_url: None, api_key: None,
         json: false, capabilities: false, doctor: false, show_config: false, set_config: None,
         mcp: false, cloud_provider: "none".into(), backend: None,
-        pipeline: None };
+        pipeline: None, voice: false, voice_file: None };
     let mut i = 0;
     while i < raw.len() {
         let x = &raw[i];
@@ -77,7 +81,9 @@ fn parse_args() -> Result<Args, String> {
             "--cloud-provider" => { i += 1; a.cloud_provider = raw.get(i).ok_or("--cloud-provider 缺参数")?.clone(); }
             "--backend" => { i += 1; a.backend = Some(raw.get(i).ok_or("--backend 缺参数")?.clone()); }
             "--pipeline" => { i += 1; a.pipeline = Some(raw.get(i).ok_or("--pipeline 缺参数")?.clone()); }
+            "--voice-file" => { i += 1; a.voice_file = Some(raw.get(i).ok_or("--voice-file 缺参数")?.clone()); }
             "--set-config" => { i += 1; a.set_config = Some(raw.get(i).ok_or("--set-config 缺参数")?.clone()); }
+            "--voice" => a.voice = true,
             "--dry-run" => a.dry_run = true,
             "--llm" => a.llm = true,
             "--json" => a.json = true,
@@ -148,7 +154,18 @@ fn main() {
         }
         return;
     }
-    if args.text.is_empty() && args.pipeline.is_none() { usage(); std::process::exit(2); }
+    if args.voice && args.voice_file.is_some() {
+        eprintln!("参数错误：--voice 与 --voice-file 只能用一个");
+        std::process::exit(2);
+    }
+    if (args.voice || args.voice_file.is_some()) && !args.text.is_empty() {
+        eprintln!("参数错误：语音口令不能同时给文字需求");
+        std::process::exit(2);
+    }
+    if args.text.is_empty() && args.pipeline.is_none() && !args.voice && args.voice_file.is_none() {
+        usage();
+        std::process::exit(2);
+    }
 
     let planner: Box<dyn Planner> = if args.llm || args.api_key.is_some()
         || args.model.is_some() || args.base_url.is_some() {
@@ -186,11 +203,32 @@ fn main() {
         }
         std::process::exit(if pr.ok { 0 } else { 1 });
     }
-    let r = client.chat_with_backend(&args.text, args.dry_run, "", args.backend.as_deref());
+    let mut prompt = args.text.clone();
+    let mut voice_text = None;
+    if args.voice || args.voice_file.is_some() {
+        match ffmpeg_client::voice::capture_voice_prompt(&args.workspace, args.voice_file.as_deref()) {
+            Ok(text) => {
+                prompt = text.clone();
+                voice_text = Some(text);
+            }
+            Err(e) => {
+                eprintln!("{e}");
+                std::process::exit(1);
+            }
+        }
+    }
+    let r = client.chat_with_backend(&prompt, args.dry_run, "", args.backend.as_deref());
 
     if args.json {
-        println!("{}", r.to_json().pretty());
+        let mut payload = r.to_json();
+        if let (Some(text), ffmpeg_client::Json::Obj(obj)) = (&voice_text, &mut payload) {
+            obj.insert(0, ("voice_text".into(), ffmpeg_client::jstr(text)));
+        }
+        println!("{}", payload.pretty());
     } else {
+        if let Some(text) = &voice_text {
+            println!("口令：{text}");
+        }
         println!("{}", r.summary());
         if !r.commands.is_empty() {
             println!("\n命令：");

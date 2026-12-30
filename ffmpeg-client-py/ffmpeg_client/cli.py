@@ -25,6 +25,8 @@ def main(argv: list[str] | None = None) -> int:
             "  静默区间探测:      python -c \"from ffmpeg_client.runner import detect_silence; print(detect_silence('in.mp4'))\"\n"
             "  查看能力清单:      ffmpeg-client --capabilities --json\n"
             "  JSON Pipeline:     ffmpeg-client --pipeline flow.json --workspace ./ws --media in.mp4 --dry-run --json\n"
+            "  语音口令:          ffmpeg-client --voice --media in.mp4 --workspace ./ws --dry-run\n"
+            "  语音文件口令:      ffmpeg-client --voice-file cmd.wav --media in.mp4 --workspace ./ws --dry-run\n"
             "  具名引用/缓存:     步骤设 step_id，后续 sources[0].path 用 \"$step_id\"；API 传 use_cache=True\n"
             "  批量处理 (API):    client.run_batch(['a.mp4', 'b.mp4'], plan_template, dry_run=True)\n"
             "  字幕折行/VTT/ASS:  subtitle.{wrap_subtitle_text,to_vtt,to_ass}\n"
@@ -50,6 +52,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--capabilities", action="store_true", help="打印当前支持的能力清单并退出")
     ap.add_argument("--doctor", action="store_true", help="一键体检（ffmpeg/ffprobe、编码器、滤镜、funasr-mnn）")
     ap.add_argument("--pipeline", default=None, help='按 JSON 多步流程执行（支持 { "steps": [...] } 或 [...]）')
+    ap.add_argument("--voice", action="store_true", help="麦克风录一句口令（按回车结束），识别后执行")
+    ap.add_argument("--voice-file", default=None, help="从音频文件识别口令后执行（无需麦克风）")
     ap.add_argument("--cloud-provider", choices=("none", "mock"), default="none",
                     help="云端后端：none=纯本地（默认），mock=本地链路桩（不联网）")
     ap.add_argument("--backend", choices=("local", "cloud", "auto"), default=None,
@@ -77,8 +81,12 @@ def main(argv: list[str] | None = None) -> int:
                   "曲线动画 / AI 补帧插帧")
         return 0
 
-    if not args.text and not args.pipeline:
-        ap.error("需要提供自然语言需求、--pipeline，或用 --capabilities 查看能力清单")
+    if args.voice and args.voice_file:
+        ap.error("--voice 与 --voice-file 只能用一个")
+    if (args.voice or args.voice_file) and args.text:
+        ap.error("语音口令不能同时给文字需求")
+    if not args.text and not args.pipeline and not args.voice and not args.voice_file:
+        ap.error("需要提供自然语言需求、--pipeline、--voice / --voice-file，或用 --capabilities 查看能力清单")
 
     planner = None
     if args.llm or args.api_key or args.model or args.base_url:
@@ -107,11 +115,21 @@ def main(argv: list[str] | None = None) -> int:
             for i, sr in enumerate(pr.step_results, 1):
                 print(f"  [步骤 {i}] {sr.summary()}")
         return 0 if pr.ok else 1
-    result = client.chat(args.text, dry_run=args.dry_run,
+    prompt = args.text
+    voice_text = None
+    if args.voice or args.voice_file:
+        from .voice import capture_voice_prompt
+        try:
+            voice_text = capture_voice_prompt(args.workspace, args.voice_file)
+        except Exception as e:
+            print(str(e), file=sys.stderr)
+            return 1
+        prompt = voice_text
+    result = client.chat(prompt, dry_run=args.dry_run,
                          backend_override=args.backend)
 
     if args.json:
-        print(json.dumps({
+        payload = {
             "ok": result.ok, "status": result.status, "backend": result.backend,
             "task": result.task,
             "command": result.command, "commands": result.commands,
@@ -121,8 +139,13 @@ def main(argv: list[str] | None = None) -> int:
             "keyframes": result.keyframes, "validation": result.validation,
             "error": result.error,
             "plan": result.plan.to_dict() if result.plan else None,
-        }, ensure_ascii=False, indent=2))
+        }
+        if voice_text is not None:
+            payload = {"voice_text": voice_text, **payload}
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
     else:
+        if voice_text:
+            print(f"口令：{voice_text}")
         print(result.summary())
         if result.commands:
             print("\n命令：")

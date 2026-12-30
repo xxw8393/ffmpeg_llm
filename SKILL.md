@@ -115,11 +115,16 @@ ffmpeg-client --pipeline flow.json --workspace ./ws --media raw.mp4 --dry-run --
 # 启动零依赖 stdio MCP Server（Rust 主力版 / Python 对等版）
 ffmpeg-client --mcp --workspace ./ws
 python -m ffmpeg_client.mcp_server --workspace ./ws
+
+# 语音口令（单次：录音到回车，或读已有音频文件）
+ffmpeg-client --voice --media in.mp4 --workspace ./ws --dry-run
+ffmpeg-client --voice-file cmd.wav --media in.mp4 --workspace ./ws --dry-run --json
 ```
 
 ## 5. 新增模块速查（双版对等、零新增依赖）
 - **环境体检 & 报错诊断**：`--doctor`（`doctor.rs` / `doctor.py`）、`diagnose_ffmpeg_error`
 - **ASR 语音抽取 & 适配器**：`extract_speech_audio`（16kHz 单声道 PCM S16LE WAV，可选 `enhance` 预降噪）、`asr.rs`（`LocalAsrConfig`）/ `asr_provider.py`（`SubprocessAsrProvider`）
+- **语音口令**：`--voice`（麦克风，按回车结束）/ `--voice-file`（已有音频）→ 本地 ASR → 文本 → 现有 `chat()`。识别程序由 `asr_bin` 指定，默认 `funasr-mnn`
 - **静音 / 黑屏检测 & 跳剪**：`detect_silence` / `detect_black`、`compute_keep_segments_with_margin`（带缓冲与最小片段合并）
 - **字幕工具**：`extract_subtitles`、`format_bilingual_srt`、`wrap_subtitle_text`、`to_vtt`、`to_ass`（Python 另含本地模型 `translate_srt`）
 - **工作流预设 / 模板 / EDL**：`apply_social_preset`（`douyin`/`xiaohongshu`/`bilibili`/`youtube`）、`compute_trim_bounds`、`build_ffmetadata_chapters`、`render_output_template`、`render_pipeline_template`、`export_edl`（CMX 3600）

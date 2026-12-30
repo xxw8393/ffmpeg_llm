@@ -20,11 +20,47 @@ import json
 import shutil
 import subprocess
 import uuid
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from .runner import extract_speech_audio
 from .tasks import CloudProvider, TaskRecord
+
+
+@dataclass
+class LocalAsrConfig:
+    """与 Rust `LocalAsrConfig` 对等：本地 CLI 把 16kHz WAV 转成 `.srt`。"""
+
+    bin: str
+    model_dir: str = ""
+    language: str = "auto"
+    enhance_audio: bool = False
+
+    def build_args(self, wav: str | Path, srt: str | Path) -> list[str]:
+        args = ["--input", str(wav), "--output", str(srt)]
+        if self.model_dir:
+            args += ["--model", self.model_dir]
+        if self.language and self.language != "auto":
+            args += ["--language", self.language]
+        return args
+
+    def transcribe_wav(self, wav: str | Path, out_srt: str | Path, timeout: int = 300) -> Path:
+        wav_p, srt_p = Path(wav), Path(out_srt)
+        if not wav_p.is_file():
+            raise FileNotFoundError(f"找不到语音文件：{wav_p}")
+        srt_p.parent.mkdir(parents=True, exist_ok=True)
+        cmd = [self.bin, *self.build_args(wav_p, srt_p)]
+        try:
+            proc = subprocess.run(cmd, shell=False, capture_output=True, text=True,
+                                  timeout=timeout, check=False)
+        except FileNotFoundError as e:
+            raise RuntimeError(f"启动本地 ASR（{self.bin}）失败：{e}") from e
+        except Exception as e:
+            raise RuntimeError(f"启动本地 ASR（{self.bin}）失败：{e}") from e
+        if proc.returncode != 0 or not srt_p.is_file():
+            raise RuntimeError(f"本地 ASR 失败（退出码 {proc.returncode}）或未生成字幕文件")
+        return srt_p
 
 
 class SubprocessAsrProvider(CloudProvider):

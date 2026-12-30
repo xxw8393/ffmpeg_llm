@@ -80,6 +80,8 @@ $BIN "画面旋转 90 度" --media in.mp4 --workspace ./ws --json
 $BIN "加个背景音乐 bgm.mp3，音量归一化到 -16 LUFS" \
     --media in.mp4 --media bgm.mp3 --workspace ./ws
 $BIN --capabilities               # 本机 + 云端两张清单（加 --json 输出 JSON）
+$BIN --voice --media in.mp4 --workspace ./ws --dry-run
+$BIN --voice-file cmd.wav --media in.mp4 --workspace ./ws --dry-run --json
 
 # v0.1.0 双模：mock 是本地链路桩，不联网 / 不要 Key；none（默认）是纯本地
 $BIN "把这个视频超分增强到 1080p" \
@@ -89,7 +91,11 @@ $BIN "把这个视频超分增强到 1080p" \
 ```
 
 选项：`--workspace` `--media`（可重复） `--dry-run` `--llm` `--model` `--base-url`
-`--api-key` `--json` `--capabilities` `--cloud-provider none|mock` `--backend local|cloud|auto`。
+`--api-key` `--json` `--capabilities` `--cloud-provider none|mock` `--backend local|cloud|auto`
+`--voice` `--voice-file`。
+
+`--voice` / `--voice-file` 会先把声音识别成文字，再走原来的自然语言入口。
+工作区 `config.json` 可设 `asr_bin` / `asr_model_dir` / `asr_language`；`asr_bin` 为空时默认 `funasr-mnn`。
 
 `--json` 输出含 `ok` / `status` / `backend` / `task` / `recognized` / `unsupported` /
 `outputs` / `validation` / `keyframes` / `command`，可直接喂给上层 Agent。

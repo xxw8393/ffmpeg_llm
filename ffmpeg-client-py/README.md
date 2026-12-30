@@ -90,6 +90,8 @@ python -m ffmpeg_client.cli "把音频做成 720p 黑底视频，第 1 秒打关
 python -m ffmpeg_client.cli "画面旋转 90 度" --media in.mp4 --workspace ./ws --json
 python -m ffmpeg_client.cli "加个背景音乐 bgm.mp3，音量归一化到 -16 LUFS" \
     --media in.mp4 --media bgm.mp3 --workspace ./ws
+python -m ffmpeg_client.cli --voice --media in.mp4 --workspace ./ws --dry-run
+python -m ffmpeg_client.cli --voice-file cmd.wav --media in.mp4 --workspace ./ws --dry-run --json
 ```
 
 `--json` 输出含 `status` / `backend` / `task` / `recognized` / `unsupported` /

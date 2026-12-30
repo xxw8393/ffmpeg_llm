@@ -60,15 +60,17 @@ impl LocalAsrConfig {
         args
     }
 
-    /// 从视频抽取 16kHz 单声道 WAV，再调用本地 ASR 二进制产出 `.srt`。
-    pub fn transcribe_video(&self, video: impl AsRef<Path>, out_srt: impl AsRef<Path>) -> Result<PathBuf, String> {
+    /// 调用本地 ASR 二进制，把 16kHz 单声道 WAV 转成 `.srt`。
+    pub fn transcribe_wav(&self, wav: impl AsRef<Path>, out_srt: impl AsRef<Path>) -> Result<PathBuf, String> {
+        let wav = wav.as_ref();
         let out_srt = out_srt.as_ref().to_path_buf();
-        let wav = out_srt.with_extension("speech.wav");
-        let ext = extract_speech_audio(video.as_ref(), &wav, 16000, 1, self.enhance_audio);
-        if !ext.ok {
-            return Err(format!("语音抽取失败：{}", ext.error));
+        if !wav.is_file() {
+            return Err(format!("找不到语音文件：{}", wav.display()));
         }
-        let args = self.build_args(&wav, &out_srt);
+        if let Some(parent) = out_srt.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let args = self.build_args(wav, &out_srt);
         let status = Command::new(&self.bin)
             .args(&args)
             .status()
@@ -77,6 +79,17 @@ impl LocalAsrConfig {
             return Err(format!("本地 ASR 失败（退出码 {:?}）或未生成字幕文件", status.code()));
         }
         Ok(out_srt)
+    }
+
+    /// 从视频抽取 16kHz 单声道 WAV，再调用本地 ASR 二进制产出 `.srt`。
+    pub fn transcribe_video(&self, video: impl AsRef<Path>, out_srt: impl AsRef<Path>) -> Result<PathBuf, String> {
+        let out_srt = out_srt.as_ref().to_path_buf();
+        let wav = out_srt.with_extension("speech.wav");
+        let ext = extract_speech_audio(video.as_ref(), &wav, 16000, 1, self.enhance_audio);
+        if !ext.ok {
+            return Err(format!("语音抽取失败：{}", ext.error));
+        }
+        self.transcribe_wav(&wav, &out_srt)
     }
 }
 

@@ -71,6 +71,10 @@ ffmpeg-client.exe "画面旋转 90 度，响度归一化到 -16 LUFS" \
 
 # JSON 多步 Pipeline（支持 { "steps": [...] } 或 [...]，"$prev" 自动衔接上一步产物）
 ffmpeg-client --pipeline flow.json --workspace ./ws --media in.mp4 --dry-run --json
+
+# 语音口令：麦克风录一句（按回车结束），或直接给音频文件
+ffmpeg-client --voice --media in.mp4 --workspace ./ws --dry-run
+ffmpeg-client --voice-file cmd.wav --media in.mp4 --workspace ./ws --dry-run --json
 ```
 
 ---
@@ -118,6 +122,10 @@ BGM 混音 / 响度归一化 / 淡入淡出 · 画质档 / crf / 码率 / 体积
 
 > 它始终不是 FFmpeg 的全能力镜像，而是「自然语言 → 安全渲染」的编排器。
 > 复杂时间线建议把 Client 当渲染后端，上层接 MLT / Remotion / MoviePy。
+
+语音口令走同一条自然语言链路：`--voice` / `--voice-file` 先把声音转成文字，再交给原来的 `chat()`。
+识别后端读 `<workspace>/config.json` 的 `asr_bin`（默认 PATH 里的 `funasr-mnn`），契约仍是 16kHz 单声道 WAV → `.srt`。
+本仓库里的 `funasr-mnn` 目前还不能真正出字；没有可用识别程序时，语音入口会明确失败。
 
 ---
 
