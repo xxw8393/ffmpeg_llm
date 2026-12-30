@@ -75,6 +75,9 @@ ffmpeg-client --pipeline flow.json --workspace ./ws --media in.mp4 --dry-run --j
 # 语音口令：麦克风录一句（按回车结束），或直接给音频文件
 ffmpeg-client --voice --media in.mp4 --workspace ./ws --dry-run
 ffmpeg-client --voice-file cmd.wav --media in.mp4 --workspace ./ws --dry-run --json
+
+# 指令式桌面会话：拖入素材后连续打字或说话
+python -m ffmpeg_client.session_app --workspace ./ws --desktop
 ```
 
 ---

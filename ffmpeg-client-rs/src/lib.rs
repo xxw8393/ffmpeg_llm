@@ -14,6 +14,7 @@ pub mod asr;
 pub mod doctor;
 pub mod config;
 pub mod voice;
+pub mod session;
 
 pub use client::{FFmpegClient, ChatResult, ExecuteResult, PipelineResult};
 pub use compiler::{compile_plan, CompileResult, check_custom_filtergraph, check_expr,

@@ -82,6 +82,8 @@ $BIN "加个背景音乐 bgm.mp3，音量归一化到 -16 LUFS" \
 $BIN --capabilities               # 本机 + 云端两张清单（加 --json 输出 JSON）
 $BIN --voice --media in.mp4 --workspace ./ws --dry-run
 $BIN --voice-file cmd.wav --media in.mp4 --workspace ./ws --dry-run --json
+# 会话 JSON 与 Python `Session` 对等；桌面窗口：
+# python3 -m ffmpeg_client.session_app --workspace ./ws --desktop
 
 # v0.1.0 双模：mock 是本地链路桩，不联网 / 不要 Key；none（默认）是纯本地
 $BIN "把这个视频超分增强到 1080p" \

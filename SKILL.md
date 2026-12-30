@@ -119,6 +119,9 @@ python -m ffmpeg_client.mcp_server --workspace ./ws
 # 语音口令（单次：录音到回车，或读已有音频文件）
 ffmpeg-client --voice --media in.mp4 --workspace ./ws --dry-run
 ffmpeg-client --voice-file cmd.wav --media in.mp4 --workspace ./ws --dry-run --json
+
+# 指令式桌面会话
+python -m ffmpeg_client.session_app --workspace ./ws --desktop
 ```
 
 ## 5. 新增模块速查（双版对等、零新增依赖）

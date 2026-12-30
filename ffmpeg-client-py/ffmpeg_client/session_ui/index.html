@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>剪辑会话</title>
+  <style>
+    :root { color-scheme: dark; --bg:#111; --panel:#1b1b1b; --line:#333; --text:#eee; --muted:#9a9a9a; --acc:#7cb7ff; }
+    * { box-sizing: border-box; }
+    body { margin:0; font:14px/1.45 -apple-system, BlinkMacSystemFont, sans-serif; background:var(--bg); color:var(--text); height:100vh; display:flex; flex-direction:column; }
+    header { padding:10px 14px; border-bottom:1px solid var(--line); display:flex; justify-content:space-between; }
+    main { flex:1; display:grid; grid-template-columns: minmax(180px, 240px) minmax(240px, 1fr) minmax(240px, 320px); min-height:0; }
+    section { min-height:0; overflow:auto; border-right:1px solid var(--line); }
+    @media (max-width: 980px) {
+      main { grid-template-columns: 1fr; grid-template-rows: auto minmax(180px, 1fr) auto; }
+      section { border-right:0; border-bottom:1px solid var(--line); }
+    }
+    h2 { margin:0; padding:10px 12px; font-size:13px; color:var(--muted); font-weight:600; }
+    .file { padding:8px 12px; cursor:pointer; border-bottom:1px solid #222; }
+    .file.current { background:#243044; }
+    .file small { color:var(--muted); display:block; }
+    #drop { margin:10px 12px; padding:16px; border:1px dashed #555; color:var(--muted); text-align:center; }
+    #turns { padding:8px 12px 16px; }
+    .turn { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:10px; margin:8px 0; }
+    .turn .status { color:var(--acc); }
+    .turn .err { color:#ff8d8d; }
+    a.path { color:var(--acc); cursor:pointer; }
+    video { width:100%; background:#000; margin-top:8px; }
+    footer { border-top:1px solid var(--line); padding:10px; display:flex; gap:8px; }
+    textarea { flex:1; min-height:52px; background:#181818; color:var(--text); border:1px solid var(--line); border-radius:8px; padding:8px; }
+    button { background:#2b2b2b; color:var(--text); border:1px solid #444; border-radius:8px; padding:8px 12px; cursor:pointer; }
+    .muted { color:var(--muted); }
+  </style>
+</head>
+<body>
+  <header>
+    <strong>剪辑会话</strong>
+    <span class="muted" id="headLabel">还没有素材</span>
+  </header>
+  <main>
+    <section>
+      <h2>工作区</h2>
+      <div id="drop">拖入视频 / 音频 / 字幕 / 图片</div>
+      <div id="files"></div>
+    </section>
+    <section>
+      <h2>执行记录</h2>
+      <div id="turns"></div>
+    </section>
+    <section>
+      <h2>当前成片</h2>
+      <div style="padding:0 12px 12px">
+        <div id="previewMeta" class="muted">预览会显示当前 head</div>
+        <video id="preview" controls></video>
+        <p><a class="path" id="previewPath"></a></p>
+        <button id="undoBtn">撤销到上一版</button>
+      </div>
+    </section>
+  </main>
+  <footer>
+    <textarea id="prompt" placeholder="输入指令，例如：画面旋转 90 度"></textarea>
+    <button id="voiceBtn">语音</button>
+    <button id="sendBtn">发送</button>
+  </footer>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    async function api(path, body) {
+      const opt = body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
+      const res = await fetch(path, opt);
+      return res.json();
+    }
+    function reveal(name) { api("/api/reveal", { name }); }
+    function render(snap) {
+      $("headLabel").textContent = snap.head ? ("当前成片：" + snap.head) : "还没有素材";
+      $("files").innerHTML = (snap.files || []).map(f =>
+        `<div class="file ${f.current ? "current" : ""}" data-name="${f.path}">
+           <div>${f.path}</div>
+           <small>${f.role === "original" ? "原片" : "产物"} ${f.resolution || ""} ${f.duration_s || ""}</small>
+         </div>`).join("");
+      $("files").querySelectorAll(".file").forEach(el => el.onclick = async () => {
+        render(await api("/api/head", { name: el.dataset.name }));
+      });
+      $("turns").innerHTML = (snap.turns || []).map(t => `
+        <div class="turn">
+          <div>${t.voice_raw ? ("识别原文：" + t.voice_raw + "<br>纠错后：" + t.text) : t.text}</div>
+          <div class="${t.ok ? "status" : "err"}">${t.status}${t.error ? " · " + t.error : ""}</div>
+          <div class="muted">${(t.recognized || []).join("、")}</div>
+          <div>输入 <a class="path" data-name="${t.input || ""}">${t.input || "-"}</a>
+               → 输出 <a class="path" data-name="${t.output || ""}">${t.output || "-"}</a></div>
+          <div class="muted">${fmt(t.before)} → ${fmt(t.after)}</div>
+        </div>`).join("");
+      $("turns").querySelectorAll("a.path").forEach(a => a.onclick = () => a.dataset.name && reveal(a.dataset.name));
+      if (snap.head) {
+        $("preview").src = "/media/" + encodeURIComponent(snap.head);
+        $("previewMeta").textContent = snap.head;
+        $("previewPath").textContent = snap.head;
+        $("previewPath").onclick = () => reveal(snap.head);
+      }
+    }
+    function fmt(info) {
+      if (!info || !info.path) return "-";
+      return [info.resolution, info.duration_s != null ? info.duration_s + "s" : "", info.has_audio ? "有音轨" : "无音轨"].filter(Boolean).join(" / ");
+    }
+    async function refresh() { render(await api("/api/session")); }
+    async function sendText(text, voiceRaw) {
+      if (!text.trim()) return;
+      await api("/api/say", { text, voice_raw: voiceRaw || "" });
+      $("prompt").value = "";
+      await refresh();
+    }
+    $("sendBtn").onclick = () => sendText($("prompt").value);
+    $("prompt").addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendText($("prompt").value); }
+    });
+    $("undoBtn").onclick = async () => { render(await api("/api/undo", {})); };
+    async function uploadFile(file) {
+      await fetch("/api/media", { method: "POST", headers: { "X-Filename": file.name }, body: file });
+      await refresh();
+    }
+    $("drop").ondragover = (e) => e.preventDefault();
+    $("drop").ondrop = async (e) => {
+      e.preventDefault();
+      for (const file of e.dataTransfer.files) await uploadFile(file);
+    };
+    $("drop").onclick = () => {
+      const input = document.createElement("input");
+      input.type = "file"; input.multiple = true;
+      input.onchange = async () => { for (const file of input.files) await uploadFile(file); };
+      input.click();
+    };
+    let recorder, chunks = [];
+    $("voiceBtn").onclick = async () => {
+      if (recorder && recorder.state === "recording") { recorder.stop(); return; }
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      chunks = [];
+      recorder = new MediaRecorder(stream);
+      recorder.ondataavailable = (e) => chunks.push(e.data);
+      recorder.onstop = async () => {
+        $("voiceBtn").textContent = "语音";
+        const blob = new Blob(chunks, { type: recorder.mimeType || "audio/webm" });
+        const turn = await fetch("/api/voice", { method: "POST", headers: { "X-Filename": "voice.webm" }, body: blob }).then(r => r.json());
+        if (turn.error && !turn.status) alert(turn.error);
+        await refresh();
+      };
+      recorder.start();
+      $("voiceBtn").textContent = "停止";
+    };
+    refresh();
+  </script>
+</body>
+</html>
