@@ -124,8 +124,14 @@ BGM 混音 / 响度归一化 / 淡入淡出 · 画质档 / crf / 码率 / 体积
 > 复杂时间线建议把 Client 当渲染后端，上层接 MLT / Remotion / MoviePy。
 
 语音口令走同一条自然语言链路：`--voice` / `--voice-file` 先把声音转成文字，再交给原来的 `chat()`。
-识别后端读 `<workspace>/config.json` 的 `asr_bin`（默认 PATH 里的 `funasr-mnn`），契约仍是 16kHz 单声道 WAV → `.srt`。
-本仓库里的 `funasr-mnn` 目前还不能真正出字；没有可用识别程序时，语音入口会明确失败。
+识别后端读 `<workspace>/config.json` 的 `asr_bin`（默认 PATH 里的 `funasr-mnn`）和 `asr_model_dir`，契约仍是 16kHz 单声道 WAV → `.srt`。
+本仓库的 `funasr-mnn` 会把 16kHz WAV 识别成 `.srt`；`asr_bin` 指向该二进制，`asr_model_dir` 指向含 `model.mnn` / `am.mvn` / `tokens.json` 的目录。
+离线规则版也能解析识别结果里的中文数字，例如「画面旋转九十度」。
+
+```bash
+# 工作区 config.json 示例
+{"asr_bin":"/path/to/funasr-mnn/build/funasr-mnn","asr_model_dir":"/path/to/funasr-mnn/models"}
+```
 
 ---
 

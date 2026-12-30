@@ -464,6 +464,50 @@ class OpenAIPlanner:
         return plan
 
 
+_CN_DIGITS = {
+    "零": 0, "〇": 0, "一": 1, "二": 2, "两": 2, "三": 3, "四": 4,
+    "五": 5, "六": 6, "七": 7, "八": 8, "九": 9,
+}
+
+
+def parse_cn_or_ascii_int(token: str) -> int | None:
+    """Parse ASCII digits or common Chinese numerals used by ASR, e.g. 九十 / 180."""
+    s = (token or "").strip()
+    if not s:
+        return None
+    if s.isdigit():
+        return int(s)
+    total = 0
+    num = 0
+    for ch in s:
+        if ch in _CN_DIGITS:
+            num = _CN_DIGITS[ch]
+        elif ch == "十":
+            total += (num or 1) * 10
+            num = 0
+        elif ch == "百":
+            total += (num or 1) * 100
+            num = 0
+        elif ch == "千":
+            total += (num or 1) * 1000
+            num = 0
+        else:
+            return None
+    return total + num
+
+
+def parse_rotate_degrees(text: str) -> int | None:
+    m = re.search(
+        r"(?:旋转|转)\s*(?:(\d{2,3})|([零〇一二两三四五六七八九十百千]+))\s*度",
+        text,
+    )
+    if not m:
+        return None
+    raw = m.group(1) or m.group(2) or ""
+    val = parse_cn_or_ascii_int(raw)
+    return val
+
+
 class RulePlanner:
     """离线关键词兜底；规则覆盖不到的说法绝不假装成功。"""
 
@@ -659,9 +703,9 @@ class RulePlanner:
             out.fps = int(m.group(1))
 
         # ---- 旋转 / 翻转
-        m = re.search(r"(?:旋转|转)\s*(\d{2,3})\s*度", t)
-        if m:
-            out.rotate = int(m.group(1)) % 360
+        deg = parse_rotate_degrees(t)
+        if deg is not None:
+            out.rotate = deg % 360
             out.rotate = min((0, 90, 180, 270), key=lambda x: abs(x - out.rotate))
             rec.add("rotate")
         elif re.search(r"转正|旋转过来|横过来了", t):

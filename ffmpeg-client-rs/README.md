@@ -95,7 +95,7 @@ $BIN "把这个视频超分增强到 1080p" \
 `--voice` `--voice-file`。
 
 `--voice` / `--voice-file` 会先把声音识别成文字，再走原来的自然语言入口。
-工作区 `config.json` 可设 `asr_bin` / `asr_model_dir` / `asr_language`；`asr_bin` 为空时默认 `funasr-mnn`。
+工作区 `config.json` 可设 `asr_bin` / `asr_model_dir` / `asr_language`；`asr_bin` 为空时默认 `funasr-mnn`。`asr_model_dir` 应指向含 `model.mnn` / `am.mvn` / `tokens.json` 的目录。
 
 `--json` 输出含 `ok` / `status` / `backend` / `task` / `recognized` / `unsupported` /
 `outputs` / `validation` / `keyframes` / `command`，可直接喂给上层 Agent。

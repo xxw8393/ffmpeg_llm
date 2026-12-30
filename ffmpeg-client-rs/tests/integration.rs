@@ -376,6 +376,26 @@ fn rule_planner_rejects_and_recognizes() {
     assert!(r.recognized.contains(&"rotate".to_string()));
     assert!(r.command.contains("transpose=1"), "{}", r.command);
 
+    let r = c.chat("画面旋转九十度", true, "");
+    assert_eq!(r.status, "ok", "{}", r.error);
+    assert!(r.recognized.contains(&"rotate".to_string()), "{:?}", r.recognized);
+    assert_eq!(r.plan.as_ref().unwrap().output.rotate, 90);
+    assert!(r.command.contains("transpose=1"), "{}", r.command);
+
+    let r = c.chat("画面旋转一百八十度", true, "");
+    assert_eq!(r.status, "ok", "{}", r.error);
+    assert_eq!(r.plan.as_ref().unwrap().output.rotate, 180);
+    assert!(r.command.contains("transpose=1,transpose=1"), "{}", r.command);
+
+    let r = c.chat("画面旋转二百七十度", true, "");
+    assert_eq!(r.status, "ok", "{}", r.error);
+    assert_eq!(r.plan.as_ref().unwrap().output.rotate, 270);
+    assert!(r.command.contains("transpose=2"), "{}", r.command);
+
+    let r = c.chat("画面旋转两百七十度", true, "");
+    assert_eq!(r.status, "ok", "{}", r.error);
+    assert_eq!(r.plan.as_ref().unwrap().output.rotate, 270);
+
     let r = c.chat("加个背景音乐 bgm.mp3，声音小一点", true, "");
     assert!(r.recognized.contains(&"audio_mix".to_string()), "{:?}", r.recognized);
     assert!(r.command.contains("amix"), "{}", r.command);

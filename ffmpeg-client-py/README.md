@@ -94,6 +94,8 @@ python -m ffmpeg_client.cli --voice --media in.mp4 --workspace ./ws --dry-run
 python -m ffmpeg_client.cli --voice-file cmd.wav --media in.mp4 --workspace ./ws --dry-run --json
 ```
 
+语音识别读工作区 `config.json` 的 `asr_bin`（默认 PATH 中的 `funasr-mnn`）和 `asr_model_dir`（含 `model.mnn` / `am.mvn` / `tokens.json`）。
+
 `--json` 输出含 `status` / `backend` / `task` / `recognized` / `unsupported` /
 `outputs` / `validation`，可以直接喂给上层 Agent 做分支判断。
 

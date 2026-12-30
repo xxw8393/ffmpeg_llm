@@ -20,15 +20,28 @@ elif command -v python >/dev/null 2>&1; then
 fi
 
 CONVERT_BIN=""
-if command -v MNNConvert >/dev/null 2>&1; then
+if [ -n "${MNNCONVERT_BIN:-}" ] && [ -x "${MNNCONVERT_BIN}" ]; then
+  CONVERT_BIN="${MNNCONVERT_BIN}"
+elif command -v MNNConvert >/dev/null 2>&1; then
   CONVERT_BIN="MNNConvert"
 elif command -v mnnconvert >/dev/null 2>&1; then
   CONVERT_BIN="mnnconvert"
 else
-  echo "error: MNNConvert / mnnconvert not found in PATH." >&2
+  PHOTO_RESTORE_ROOT="${PHOTO_RESTORE_ROOT:-$(cd "${SCRIPT_DIR}/../../.." && pwd)/photo_restore}"
+  CANDIDATE="${PHOTO_RESTORE_ROOT}/backend/.venv/bin/mnnconvert"
+  if [ -x "${CANDIDATE}" ]; then
+    CONVERT_BIN="${CANDIDATE}"
+  fi
+fi
+
+if [ -z "${CONVERT_BIN}" ]; then
+  echo "error: MNNConvert / mnnconvert not found." >&2
+  echo "  PATH, MNNCONVERT_BIN, or photo_restore backend/.venv/bin/mnnconvert" >&2
   echo "  Install via: pip install MNN  (or build MNN with -DMNN_BUILD_CONVERTER=ON)" >&2
   exit 1
 fi
+
+echo "Using converter: ${CONVERT_BIN}"
 
 if [ ! -d "${ONNX_DIR}" ]; then
   echo "error: ONNX directory not found: ${ONNX_DIR}" >&2

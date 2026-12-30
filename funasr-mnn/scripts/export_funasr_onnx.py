@@ -3,7 +3,7 @@
 
 用法示例：
     python scripts/export_funasr_onnx.py \
-        --model iic/speech_paraformer-large_asr_nat-zh-cn-16k-common-vocab8404-pytorch \
+        --model /path/to/local/paraformer \
         --out ./onnx \
         --quantize
 """
@@ -12,17 +12,115 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
+DEFAULT_MODEL = "iic/speech_paraformer-large_asr_nat-zh-cn-16k-common-vocab8404-pytorch"
+WEIGHT_NAMES = ("model.pt", "model.pb", "model.bin")
+
+
+def default_cache_roots() -> list[Path]:
+    home = Path.home()
+    return [
+        home / ".cache" / "modelscope" / "hub",
+        home / ".cache" / "modelscope" / "hub" / "models",
+        home / ".cache" / "modelscope" / "models",
+    ]
+
+
+def _weight_in_dir(directory: Path) -> Path | None:
+    if not directory.is_dir():
+        return None
+    for name in WEIGHT_NAMES:
+        candidate = directory / name
+        if candidate.is_file() or candidate.is_symlink():
+            return candidate
+    return None
+
+
+def local_weight_file(model: str, cache_roots: list[Path] | None = None) -> Path | None:
+    """Return the weight file this export would open, or None if it is not local."""
+    direct = Path(model).expanduser()
+    if direct.is_file() or direct.is_symlink():
+        return direct
+    found = _weight_in_dir(direct)
+    if found is not None:
+        return found
+
+    roots = default_cache_roots() if cache_roots is None else cache_roots
+    rel = Path(model)
+    dashed_names = (model.replace("/", "___"), model.replace("/", "--"))
+    for root in roots:
+        found = _weight_in_dir(root / rel)
+        if found is not None:
+            return found
+        for dashed_name in dashed_names:
+            dashed = root / dashed_name
+            found = _weight_in_dir(dashed)
+            if found is not None:
+                return found
+            snapshots = dashed / "snapshots"
+            if snapshots.is_dir():
+                for snap in sorted(snapshots.iterdir()):
+                    found = _weight_in_dir(snap)
+                    if found is not None:
+                        return found
+    return None
+
+
+def resolve_export_model(
+    model: str,
+    allow_download: bool = False,
+    cache_roots: list[Path] | None = None,
+) -> str:
+    weight = local_weight_file(model, cache_roots=cache_roots)
+    if weight is not None:
+        if weight.is_file() or weight.is_symlink():
+            parent = weight.parent
+            # Local snapshot / directory: load from disk, never from the hub id.
+            if Path(model).expanduser().exists():
+                return str(Path(model).expanduser().resolve())
+            return str(parent.resolve())
+    if allow_download:
+        return model
+    expected = Path(model).expanduser()
+    if expected.exists():
+        missing = expected / "model.pt" if expected.is_dir() else expected
+    else:
+        missing = (default_cache_roots()[0] / model / "model.pt")
+    raise FileNotFoundError(
+        f"本地 FunASR 权重不存在: {missing}。"
+        " 未传入 --allow-download 时不会从网络下载。"
+    )
+
 
 def main() -> int:
     ap = argparse.ArgumentParser(description="将 FunASR 模型导出为 ONNX")
     ap.add_argument(
         "--model",
-        default="iic/speech_paraformer-large_asr_nat-zh-cn-16k-common-vocab8404-pytorch",
-        help="ModelScope / HuggingFace FunASR 模型 ID 或本地路径",
+        default=DEFAULT_MODEL,
+        help="本地模型目录，或 ModelScope / HuggingFace FunASR 模型 ID",
     )
     ap.add_argument("--out", default="./onnx", help="ONNX 输出目录")
     ap.add_argument("--quantize", action="store_true", help="同时导出 INT8 动态量化 ONNX")
+    ap.add_argument(
+        "--allow-download",
+        action="store_true",
+        help="本地没有权重时允许 FunASR / ModelScope 下载（默认关闭）",
+    )
     args = ap.parse_args()
+
+    try:
+        model_ref = resolve_export_model(args.model, allow_download=args.allow_download)
+    except FileNotFoundError as exc:
+        print(f"错误：{exc}")
+        weight = local_weight_file(args.model)
+        target = Path(args.model).expanduser()
+        probe = target / "model.pt" if target.is_dir() else (
+            target if target.suffix else default_cache_roots()[0] / args.model / "model.pt"
+        )
+        print(f"  目标文件: {probe}")
+        print(f"  st_size: {probe.stat().st_size if probe.exists() else 'MISSING'}")
+        print("  total_size: unknown（文件不存在，无法对照）")
+        print("  是否够用: 否")
+        return 1
 
     out_dir = Path(args.out).resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -45,11 +143,21 @@ def main() -> int:
             return _orig_load(*a, **kw)
 
         torch.load = _compat_load
+
+        # Torch >= 2.9 defaults to the dynamo exporter, which cannot trace
+        # Paraformer CIF's data-dependent `fire_idxs.sum() == 0` branch.
+        _orig_onnx_export = torch.onnx.export
+
+        def _compat_onnx_export(*a, **kw):
+            kw.setdefault("dynamo", False)
+            return _orig_onnx_export(*a, **kw)
+
+        torch.onnx.export = _compat_onnx_export
     except ImportError:
         pass
 
-    print(f"Loading model: {args.model}")
-    model = AutoModel(model=args.model)
+    print(f"Loading model: {model_ref}")
+    model = AutoModel(model=model_ref, disable_update=True)
     export_dir = model.export(type="onnx", quantize=args.quantize, output_dir=str(out_dir))
     print(f"Done. ONNX exported to: {export_dir or out_dir}")
     return 0

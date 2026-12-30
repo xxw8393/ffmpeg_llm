@@ -402,6 +402,21 @@ class TestP0Honesty(unittest.TestCase):
                 self.assertEqual(r.status, "ok", text)
                 self.assertTrue(r.recognized, text)
 
+    def test_rotate_chinese_numerals_from_asr(self):
+        cases = (
+            ("画面旋转九十度", 90, "transpose=1"),
+            ("画面旋转一百八十度", 180, "transpose=1,transpose=1"),
+            ("画面旋转二百七十度", 270, "transpose=2"),
+            ("画面旋转两百七十度", 270, "transpose=2"),
+        )
+        for text, deg, frag in cases:
+            with self.subTest(text=text):
+                r = self.client.chat(text, dry_run=True)
+                self.assertEqual(r.status, "ok", text)
+                self.assertIn("rotate", r.recognized, text)
+                self.assertEqual(r.plan.output.rotate, deg, text)
+                self.assertIn(frag, r.command, r.command)
+
     def test_capability_list_is_machine_readable(self):
         caps = capability_list()
         self.assertGreaterEqual(len(caps), 24)

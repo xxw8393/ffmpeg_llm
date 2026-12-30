@@ -44,7 +44,8 @@ jobs:
         run: |
           python scripts/export_funasr_onnx.py \
             --model "${{ inputs.model }}" \
-            --out ./onnx
+            --out ./onnx \
+            --allow-download
 
       - name: Convert ONNX to MNN
         working-directory: funasr-mnn

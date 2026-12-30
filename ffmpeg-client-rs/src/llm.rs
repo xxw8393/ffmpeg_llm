@@ -307,6 +307,38 @@ fn numbers_before_seconds(src: &str) -> Vec<f64> {
         if after.starts_with('秒') { Some(*v) } else { None }
     }).collect()
 }
+fn cn_digit(c: char) -> Option<i64> {
+    Some(match c {
+        '零' | '〇' => 0, '一' => 1, '二' | '两' => 2, '三' => 3, '四' => 4,
+        '五' => 5, '六' => 6, '七' => 7, '八' => 8, '九' => 9,
+        _ => return None,
+    })
+}
+fn parse_cn_or_ascii_int(token: &str) -> Option<i64> {
+    let s = token.trim();
+    if s.is_empty() { return None; }
+    if s.chars().all(|c| c.is_ascii_digit()) { return s.parse().ok(); }
+    let mut total = 0i64;
+    let mut num = 0i64;
+    for c in s.chars() {
+        if let Some(d) = cn_digit(c) { num = d; }
+        else if c == '十' { total += if num == 0 { 1 } else { num } * 10; num = 0; }
+        else if c == '百' { total += if num == 0 { 1 } else { num } * 100; num = 0; }
+        else if c == '千' { total += if num == 0 { 1 } else { num } * 1000; num = 0; }
+        else { return None; }
+    }
+    Some(total + num)
+}
+fn parse_rotate_degrees(t: &str) -> Option<i64> {
+    let p = t.find("旋转").or_else(|| t.find("转"))?;
+    let tail = &t[p..];
+    let after_kw = if tail.starts_with("旋转") { &tail["旋转".len()..] }
+        else if tail.starts_with('转') { &tail['转'.len_utf8()..] }
+        else { tail };
+    let after_kw = after_kw.trim_start();
+    let deg_at = after_kw.find('度')?;
+    parse_cn_or_ascii_int(after_kw[..deg_at].trim())
+}
 fn quoted_text(t: &str) -> Option<String> {
     for q in ['"', '“', '\''] {
         let close = if q == '“' { '”' } else { q };
@@ -569,13 +601,11 @@ impl Planner for RulePlanner {
 
         // ---- 旋转 / 翻转
         if t.contains("度") && (t.contains("旋转") || t.contains("转")) {
-            if let Some(p) = t.find("旋转").or_else(|| t.find("转")) {
-                if let Some(n) = numbers(&t[p..]).first() {
-                    let d = n.0 as i64 % 360;
-                    out.rotate = [0, 90, 180, 270].iter()
-                        .min_by_key(|x| (**x as i64 - d).abs()).copied().unwrap_or(0);
-                    add(&mut rec, "rotate");
-                }
+            if let Some(d0) = parse_rotate_degrees(t) {
+                let d = d0 % 360;
+                out.rotate = [0, 90, 180, 270].iter()
+                    .min_by_key(|x| (**x as i64 - d).abs()).copied().unwrap_or(0);
+                add(&mut rec, "rotate");
             }
         } else if has_any(t, &["转正", "旋转过来", "横过来了"]) {
             out.rotate = 90; add(&mut rec, "rotate");

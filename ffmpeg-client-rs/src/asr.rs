@@ -71,12 +71,18 @@ impl LocalAsrConfig {
             let _ = std::fs::create_dir_all(parent);
         }
         let args = self.build_args(wav, &out_srt);
-        let status = Command::new(&self.bin)
+        let output = Command::new(&self.bin)
             .args(&args)
-            .status()
+            .output()
             .map_err(|e| format!("启动本地 ASR（{}）失败：{e}", self.bin))?;
-        if !status.success() || !out_srt.is_file() {
-            return Err(format!("本地 ASR 失败（退出码 {:?}）或未生成字幕文件", status.code()));
+        if !output.status.success() || !out_srt.is_file() {
+            let tail = String::from_utf8_lossy(&output.stderr);
+            let tail = tail.trim();
+            return Err(format!(
+                "本地 ASR 失败（退出码 {:?}）或未生成字幕文件{}",
+                output.status.code(),
+                if tail.is_empty() { String::new() } else { format!("：{tail}") }
+            ));
         }
         Ok(out_srt)
     }

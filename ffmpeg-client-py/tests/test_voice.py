@@ -53,6 +53,8 @@ def write_fake_asr(directory: Path, spoken: str) -> Path:
         "p.add_argument('--model')\n"
         "p.add_argument('--language')\n"
         "a = p.parse_args()\n"
+        "print('The device supports: noisy-asr-log')\n"
+        "print(" + repr(spoken) + ")\n"
         f"open(a.output, 'w', encoding='utf-8').write({srt!r})\n",
         encoding="utf-8",
     )
@@ -169,6 +171,7 @@ class TestVoice(unittest.TestCase):
                 cwd=str(ROOT), capture_output=True, text=True,
             )
             self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+            self.assertNotIn("noisy-asr-log", proc.stdout)
             data = json.loads(proc.stdout)
             self.assertEqual(data["voice_text"], "画面旋转 90 度")
             self.assertTrue(data["ok"])
