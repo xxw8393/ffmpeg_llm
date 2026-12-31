@@ -34,4 +34,4 @@ pub use schema::*;
 pub use tasks::{CloudProvider, MockCloudProvider, TaskRunner, TaskRecord,
                 task_inputs, task_output, TASK_STATES};
 
-pub const VERSION: &str = "0.3.1";
+pub const VERSION: &str = "0.3.2";

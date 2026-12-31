@@ -2,13 +2,14 @@
 """CLI regression: 16kHz wav -> SRT via the local funasr-mnn binary."""
 from __future__ import annotations
 
+import os
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-BIN = ROOT / "build" / "funasr-mnn"
+BIN = Path(os.environ.get("FUNASR_MNN_BIN") or ROOT / "build" / "funasr-mnn")
 MODEL_DIR = ROOT / "models"
 WAV = ROOT / "testdata" / "cmd.wav"
 
@@ -24,6 +25,8 @@ class FunasrMnnInferTests(unittest.TestCase):
                 [str(BIN), "--input", str(WAV), "--output", str(srt), "--model", str(MODEL_DIR)],
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 check=False,
             )
             self.assertEqual(proc.returncode, 0, proc.stderr)

@@ -55,10 +55,13 @@ fi
 
 FILTERS="$("${FFMPEG_BIN_DIR}/ffmpeg" -hide_banner -filters 2>&1 || true)"
 for need in subtitles drawtext delogo; do
-  if ! printf '%s\n' "${FILTERS}" | grep -q "${need}"; then
-    echo "error: refusing to pack FFmpeg without filter ${need}" >&2
-    exit 1
-  fi
+  case "${FILTERS}" in
+    *"${need}"*) ;;
+    *)
+      echo "error: refusing to pack FFmpeg without filter ${need}" >&2
+      exit 1
+      ;;
+  esac
 done
 
 MODELS="${ROOT}/funasr-mnn/models"

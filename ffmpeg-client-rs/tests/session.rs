@@ -47,7 +47,9 @@ fn ready(tag: &str) -> (PathBuf, Session) {
     let dir = tmp(tag);
     let src = dir.join("in.mp4");
     make_clip(&src);
-    let session = Session::open(&dir).unwrap();
+    // 模拟 Windows 默认连 Ollama：会话测试必须走离线规则规划，不依赖外部 LLM。
+    std::fs::write(dir.join("config.json"), r#"{"llm_base_url":"http://127.0.0.1:9/v1"}"#).unwrap();
+    let session = Session::open_offline(&dir).unwrap();
     (dir, session)
 }
 
@@ -108,7 +110,7 @@ fn unrecognized_keeps_head() {
     session.add_original(dir.join("in.mp4")).unwrap();
     let before = session.snapshot().get("head").and_then(|v| v.as_str()).unwrap().to_string();
     let result = session.say("今天天气怎么样", None).unwrap();
-    assert_eq!(result.get("status").and_then(|v| v.as_str()), Some("unrecognized"));
+    assert_eq!(result.get("status").and_then(|v| v.as_str()), Some("unrecognized"), "{}", result.pretty());
     assert_eq!(session.snapshot().get("head").and_then(|v| v.as_str()), Some(before.as_str()));
 }
 
@@ -117,6 +119,7 @@ fn undo_restores_previous_head() {
     let (dir, mut session) = ready("undo");
     session.add_original(dir.join("in.mp4")).unwrap();
     let first = session.say("画面旋转 90 度", None).unwrap();
+    assert_eq!(first.get("status").and_then(|v| v.as_str()), Some("ok"), "{}", first.pretty());
     let first_out = first.get("output").and_then(|v| v.as_str()).unwrap().to_string();
     let undone = session.undo().unwrap();
     assert_eq!(undone.get("head").and_then(|v| v.as_str()), Some("in.mp4"));
@@ -128,9 +131,22 @@ fn repair_phrase_acts_on_previous_output() {
     let (dir, mut session) = ready("repair");
     session.add_original(dir.join("in.mp4")).unwrap();
     let first = session.say("画面旋转 90 度", None).unwrap();
+    assert_eq!(first.get("status").and_then(|v| v.as_str()), Some("ok"), "{}", first.pretty());
     let first_out = first.get("output").and_then(|v| v.as_str()).unwrap().to_string();
     let repair = session.say("再旋转 90 度", None).unwrap();
     assert_eq!(repair.get("kind").and_then(|v| v.as_str()), Some("repair"));
     assert_eq!(repair.get("input").and_then(|v| v.as_str()), Some(first_out.as_str()));
     assert!(dir.join("in.mp4").is_file());
+}
+
+#[test]
+fn non_canonical_workspace_cleans_intermediate_output() {
+    let (dir, _) = ready("canon");
+    std::fs::create_dir_all(dir.join("sub")).unwrap();
+    let indirect = dir.join("sub").join("..");
+    let mut session = Session::open_offline(&indirect).unwrap();
+    session.add_original(indirect.join("in.mp4")).unwrap();
+    let first = session.say("画面旋转 90 度", None).unwrap();
+    assert_eq!(first.get("status").and_then(|v| v.as_str()), Some("ok"), "{}", first.pretty());
+    assert!(!dir.join("out.mp4").exists());
 }

@@ -10,6 +10,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from ffmpeg_client.llm import RulePlanner  # noqa: E402
 from ffmpeg_client.session import Session  # noqa: E402
 
 
@@ -32,7 +33,8 @@ class SessionTests(unittest.TestCase):
         self.ws = Path(self.tmp.name)
         self.src = self.ws / "in.mp4"
         make_clip(self.src)
-        self.session = Session(self.ws)
+        # 固定离线规则规划，避免 Windows 默认连本机 Ollama。
+        self.session = Session(self.ws, planner=RulePlanner())
 
     def tearDown(self):
         self.tmp.cleanup()

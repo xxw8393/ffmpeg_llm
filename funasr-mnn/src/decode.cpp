@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <fstream>
 #include <iomanip>
+#include <iterator>
 #include <sstream>
 
 bool load_tokens(const std::string& path, std::vector<std::string>& tokens, std::string& err) {

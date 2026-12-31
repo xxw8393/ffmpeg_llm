@@ -6,7 +6,48 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from export_funasr_onnx import local_weight_file, resolve_export_model
+from export_funasr_onnx import download_model_dir, local_weight_file, resolve_export_model
+
+
+class DownloadModelDirTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.dir = Path(self.tmp.name)
+        self.calls = 0
+
+    def complete(self):
+        (self.dir / "model.pt").write_bytes(b"weights")
+        (self.dir / "config.yaml").write_text("model: Paraformer\n")
+        return str(self.dir)
+
+    def test_retries_after_connection_error(self):
+        def fetch(model):
+            self.calls += 1
+            if self.calls < 3:
+                raise ConnectionError("reset")
+            return self.complete()
+
+        got = download_model_dir("iic/x", fetch=fetch, attempts=3, delay=0)
+        self.assertEqual(Path(got), self.dir.resolve())
+        self.assertEqual(self.calls, 3)
+
+    def test_incomplete_snapshot_is_retried(self):
+        def fetch(model):
+            self.calls += 1
+            return str(self.dir) if self.calls == 1 else self.complete()
+
+        download_model_dir("iic/x", fetch=fetch, attempts=2, delay=0)
+        self.assertEqual(self.calls, 2)
+
+    def test_gives_up_with_the_download_error(self):
+        def fetch(model):
+            raise ConnectionError("connection reset by peer")
+
+        with self.assertRaises(RuntimeError) as ctx:
+            download_model_dir("iic/x", fetch=fetch, attempts=2, delay=0)
+        self.assertIn("connection reset by peer", str(ctx.exception))
+        self.assertIn("iic/x", str(ctx.exception))
 
 
 class ExportLocalWeightsTests(unittest.TestCase):

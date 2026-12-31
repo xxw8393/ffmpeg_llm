@@ -1,11 +1,21 @@
 #!/usr/bin/env bash
 # Download a static full-featured FFmpeg for macOS or Linux and print its bin dir.
+# stdout carries only that path; all progress goes to stderr.
 set -euo pipefail
 
 OUT_DIR="${1:-${TMPDIR:-/tmp}/ffmpeg-llm-full}"
 mkdir -p "${OUT_DIR}"
 
 need_filters=(subtitles drawtext delogo)
+
+# Match in-process: `printf | grep -q` under pipefail reports a false miss
+# when grep exits early on a long listing and printf gets SIGPIPE.
+contains() {
+  case "$1" in
+    *"$2"*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
 
 assert_full() {
   local bin_dir="$1"
@@ -15,25 +25,20 @@ assert_full() {
     echo "error: ffmpeg/ffprobe missing in ${bin_dir}" >&2
     return 1
   fi
-  local conf filters
-  conf="$("${ffmpeg}" -hide_banner -buildconf 2>&1 || true)"
-  if ! printf '%s\n' "${conf}" | grep -q 'libdav1d\|--enable-libdav1d\|dav1d'; then
-    # Some static builds omit the token; still require the project filters.
-    :
-  fi
+  local filters encoders need
   filters="$("${ffmpeg}" -hide_banner -filters 2>&1 || true)"
-  local need
   for need in "${need_filters[@]}"; do
-    if ! printf '%s\n' "${filters}" | grep -q "${need}"; then
+    if ! contains "${filters}" "${need}"; then
       echo "error: full FFmpeg is missing filter: ${need}" >&2
       return 1
     fi
   done
-  if ! "${ffmpeg}" -hide_banner -encoders 2>&1 | grep -q 'libx264'; then
+  encoders="$("${ffmpeg}" -hide_banner -encoders 2>&1 || true)"
+  if ! contains "${encoders}" 'libx264'; then
     echo "error: full FFmpeg is missing libx264" >&2
     return 1
   fi
-  echo "Verified full FFmpeg at ${bin_dir}"
+  echo "Verified full FFmpeg at ${bin_dir}" >&2
 }
 
 find_bin_dir() {
@@ -68,7 +73,7 @@ mkdir -p "${TMP}"
 download() {
   local url="$1"
   local dest="$2"
-  echo "Downloading ${url}"
+  echo "Downloading ${url}" >&2
   curl -fL --retry 3 --retry-delay 4 -A "ffmpeg-llm-pack" -o "${dest}" "${url}"
 }
 

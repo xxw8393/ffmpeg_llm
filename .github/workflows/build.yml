@@ -176,12 +176,17 @@ jobs:
           print("unpacked ASR backup")
           PY
 
+      - name: Check packaging scripts (Unix)
+        if: runner.os != 'Windows'
+        run: bash scripts/test_pack_scripts.sh
+
       - name: Download full FFmpeg (Unix)
         if: runner.os != 'Windows'
+        shell: bash
         run: |
-          bin_dir="$(bash scripts/fetch_unix_ffmpeg_full.sh "$RUNNER_TEMP/ffmpeg-full" | tail -n 1)"
-          if [ -z "$bin_dir" ]; then
-            echo "full FFmpeg bin dir was empty" >&2
+          bin_dir="$(bash scripts/fetch_unix_ffmpeg_full.sh "$RUNNER_TEMP/ffmpeg-full")"
+          if [ ! -x "$bin_dir/ffmpeg" ] || [ ! -x "$bin_dir/ffprobe" ]; then
+            echo "invalid full FFmpeg bin dir: $bin_dir" >&2
             exit 1
           fi
           echo "FFMPEG_BIN_DIR=$bin_dir" >> "$GITHUB_ENV"
@@ -196,6 +201,20 @@ jobs:
       - name: Build Unix funasr-mnn with MNN
         if: runner.os != 'Windows'
         run: bash scripts/build_unix_funasr_mnn.sh "$RUNNER_TEMP/ffmpeg-llm-mnn-unix"
+
+      - name: Smoke test ASR inference (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          FUNASR_MNN_BIN: ${{ github.workspace }}\dist\windows-runtime\funasr-mnn.exe
+          PYTHONUTF8: "1"
+        run: python funasr-mnn/scripts/test_funasr_mnn_infer.py
+
+      - name: Smoke test ASR inference (Unix)
+        if: runner.os != 'Windows'
+        env:
+          FUNASR_MNN_BIN: ${{ github.workspace }}/dist/unix-runtime/funasr-mnn
+        run: python3 funasr-mnn/scripts/test_funasr_mnn_infer.py
 
       - name: Bundle Windows complete packages (Rust and Python)
         if: runner.os == 'Windows'
@@ -286,17 +305,19 @@ jobs:
     permissions:
       contents: write
     steps:
+      # checkout wipes a non-empty workspace, so it must run before the download.
+      - uses: actions/checkout@v4
+
       - uses: actions/download-artifact@v4
         with:
           pattern: ffmpeg-*
           path: dist
           merge-multiple: true
 
-      - uses: actions/checkout@v4
-
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           files: dist/*
+          fail_on_unmatched_files: true
           body_path: packaging/RELEASE_NOTES.md
           generate_release_notes: true

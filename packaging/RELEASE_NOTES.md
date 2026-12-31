@@ -1,4 +1,4 @@
-# ffmpeg-llm v0.3.1
+# ffmpeg-llm v0.3.2
 
 这一版加入语音口令、可持续剪辑会话，以及 Rust / Python 分开的三端完整包。
 
@@ -13,6 +13,7 @@
 - 完整包内附 `README.md`，说明安装、用法、能力范围和明确不支持的事项
 - 完整包内置已链接 MNN 的 `funasr-mnn` 与 Paraformer-small 模型，解压后可直接用语音口令
 - Paraformer-small 的 MNN 模型由 GitHub 转换，并保存为备用 Release `asr-paraformer-small`
+- 修复 Windows 和 Linux 完整包的构建问题，三端打包前都会实际跑一次语音识别
 
 ## 使用前
 

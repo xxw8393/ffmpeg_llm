@@ -23,19 +23,19 @@ if (-not (Test-Path (Join-Path $srcDir "CMakeLists.txt"))) {
     Write-Host "Downloading MNN 3.6.2 source"
     Invoke-WebRequest -Uri "https://github.com/alibaba/MNN/archive/refs/tags/3.6.2.tar.gz" -OutFile $srcTar
     tar -xf $srcTar -C $WorkDir
+    if ($LASTEXITCODE -ne 0) { throw "MNN source extract failed" }
 }
 if (-not (Test-Path (Join-Path $srcDir "include\MNN\Interpreter.hpp"))) {
     throw "MNN source extract failed: $srcDir"
 }
 
 $mnnBuild = Join-Path $WorkDir "mnn-build"
+# The Visual Studio generator locates MSVC itself; Ninja outside a developer
+# prompt would pick up MinGW gcc from PATH.
 $generator = @("-A", "x64")
-if (Get-Command ninja -ErrorAction SilentlyContinue) {
-    $generator = @("-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release")
-}
 cmake -S $srcDir -B $mnnBuild @generator `
     -DMNN_BUILD_SHARED_LIBS=OFF `
-    -DMNN_WIN_RUNTIME_MT=OFF `
+    -DMNN_WIN_RUNTIME_MT=ON `
     -DMNN_BUILD_CONVERTER=OFF `
     -DMNN_BUILD_TOOLS=OFF `
     -DMNN_BUILD_DEMO=OFF `
@@ -59,7 +59,7 @@ Copy-Item (Join-Path $srcDir "include\MNN") (Join-Path $sdk "include\MNN") -Recu
 Copy-Item $mnnLib.FullName (Join-Path $sdk "lib\$($mnnLib.Name)") -Force
 
 $asrBuild = Join-Path $WorkDir "funasr-build"
-cmake -S (Join-Path $RepoRoot "funasr-mnn") -B $asrBuild @generator -DMNN_ROOT="$sdk"
+cmake -S (Join-Path $RepoRoot "funasr-mnn") -B $asrBuild @generator -DMNN_ROOT="$sdk" -DFUNASR_WIN_RUNTIME_MT=ON
 if ($LASTEXITCODE -ne 0) { throw "funasr-mnn cmake configure failed" }
 cmake --build $asrBuild --config Release -j
 if ($LASTEXITCODE -ne 0) { throw "funasr-mnn build failed" }

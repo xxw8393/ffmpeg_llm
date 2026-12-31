@@ -1,7 +1,9 @@
 // funasr-mnn: 本地 FunASR Paraformer / MNN 推理二进制
 // 用法: funasr-mnn --input speech.wav --output out.srt --model ./models
 #include <algorithm>
+#include <cstdint>
 #include <iostream>
+#include <memory>
 #include <string>
 #include <vector>
 

@@ -10,6 +10,8 @@
 from __future__ import annotations
 
 import argparse
+import sys
+import time
 from pathlib import Path
 
 DEFAULT_MODEL = "iic/speech_paraformer_asr_nat-zh-cn-16k-common-vocab8358-tensorflow1"
@@ -91,6 +93,37 @@ def resolve_export_model(
     )
 
 
+def _modelscope_fetch(model: str) -> str:
+    from modelscope.hub.snapshot_download import snapshot_download
+
+    return snapshot_download(model, revision="master")
+
+
+def download_model_dir(model: str, fetch=_modelscope_fetch, attempts: int = 5, delay: float = 15.0) -> str:
+    """Download a hub model ourselves and return its local directory.
+
+    FunASR swallows download errors and then reports a misleading
+    "model ... is not registered". ModelScope keeps partial files, so each
+    retry resumes instead of starting over.
+    """
+    last: Exception | None = None
+    for attempt in range(1, attempts + 1):
+        try:
+            model_dir = Path(fetch(model)).resolve()
+            weight = _weight_in_dir(model_dir)
+            if weight is None or weight.stat().st_size == 0:
+                raise FileNotFoundError(f"{model_dir} 缺少 model.pt")
+            if not (model_dir / "config.yaml").is_file():
+                raise FileNotFoundError(f"{model_dir} 缺少 config.yaml")
+            return str(model_dir)
+        except Exception as exc:  # ModelScope raises its own error types
+            last = exc
+            print(f"下载 {model} 失败（第 {attempt}/{attempts} 次）：{exc}", file=sys.stderr, flush=True)
+            if attempt < attempts:
+                time.sleep(delay * attempt)
+    raise RuntimeError(f"从 ModelScope 下载 {model} 失败，已尝试 {attempts} 次：{last}") from last
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="将 FunASR 模型导出为 ONNX")
     ap.add_argument(
@@ -156,7 +189,15 @@ def main() -> int:
     except ImportError:
         pass
 
-    print(f"Loading model: {model_ref}")
+    if not Path(model_ref).exists():
+        print(f"Downloading model: {model_ref}", flush=True)
+        try:
+            model_ref = download_model_dir(model_ref)
+        except RuntimeError as exc:
+            print(f"错误：{exc}", file=sys.stderr)
+            return 1
+
+    print(f"Loading model: {model_ref}", flush=True)
     model = AutoModel(model=model_ref, disable_update=True)
     export_dir = model.export(type="onnx", quantize=args.quantize, output_dir=str(out_dir))
     print(f"Done. ONNX exported to: {export_dir or out_dir}")

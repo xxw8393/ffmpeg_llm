@@ -57,7 +57,7 @@ def write_fake_asr(directory: Path, spoken: str) -> Path:
         "p.add_argument('--language')\n"
         "a = p.parse_args()\n"
         "print('The device supports: noisy-asr-log')\n"
-        "print(" + repr(spoken) + ")\n"
+        "import sys; sys.stdout.buffer.write(" + repr(spoken) + ".encode('utf-8'))\n"
         f"open(a.output, 'w', encoding='utf-8').write({srt!r})\n",
         encoding="utf-8",
     )

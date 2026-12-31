@@ -48,7 +48,7 @@ fn write_fake_asr(dir: &Path, spoken: &str) -> PathBuf {
              p.add_argument('--language')\n\
              a = p.parse_args()\n\
              print('The device supports: noisy-asr-log')\n\
-             print({spoken:?})\n\
+             import sys; sys.stdout.buffer.write({spoken:?}.encode('utf-8'))\n\
              open(a.output, 'w', encoding='utf-8').write({srt:?})\n",
             srt = format!("1\n00:00:00,000 --> 00:00:02,000\n{spoken}\n")
         ),

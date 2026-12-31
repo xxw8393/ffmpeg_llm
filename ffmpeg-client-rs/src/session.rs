@@ -49,6 +49,7 @@ fn json_strings(value: Option<&Json>) -> Vec<String> {
 pub struct Session {
     workspace: PathBuf,
     state: Json,
+    offline: bool,
 }
 
 impl Session {
@@ -59,8 +60,16 @@ impl Session {
         let mut session = Self {
             workspace,
             state: empty_state(),
+            offline: false,
         };
         session.load()?;
+        Ok(session)
+    }
+
+    /// 固定使用内置规则规划，忽略工作区配置、环境变量和 Windows 的 Ollama 默认值。
+    pub fn open_offline(workspace: impl AsRef<Path>) -> Result<Self, String> {
+        let mut session = Self::open(workspace)?;
+        session.offline = true;
         Ok(session)
     }
 
@@ -312,7 +321,11 @@ impl Session {
         }
         let before = probe_view(&self.workspace.join(&head));
         let extras = self.mentioned_extras(prompt);
-        let mut client = client_for_session(&self.workspace);
+        let mut client = if self.offline {
+            FFmpegClient::offline(&self.workspace)
+        } else {
+            client_for_session(&self.workspace)
+        };
         client.add_media(self.workspace.join(&head), None)?;
         for extra in extras {
             client.add_media(self.workspace.join(extra), None)?;
@@ -371,7 +384,8 @@ impl Session {
                     .file_name()
                     .map(|x| x.to_string_lossy().to_string())
                     .unwrap_or_default();
-                if produced.parent() == Some(self.workspace.as_path())
+                // 编译器返回规范化路径（Windows 上带 \\?\ 前缀），两边都规范化后再比较。
+                if same_dir(produced.parent(), &self.workspace)
                     && !self.originals().iter().any(|n| n == &produced_name)
                 {
                     let _ = std::fs::remove_file(&produced);
@@ -414,6 +428,17 @@ impl Session {
         self.set_field("turns", jarr(turns));
         self.save()?;
         Ok(turn)
+    }
+}
+
+fn same_dir(parent: Option<&Path>, workspace: &Path) -> bool {
+    let Some(parent) = parent else { return false };
+    if parent == workspace {
+        return true;
+    }
+    match (parent.canonicalize(), workspace.canonicalize()) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => false,
     }
 }
 

@@ -8,11 +8,13 @@ import tempfile
 import threading
 import unittest
 import urllib.request
+from unittest import mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from ffmpeg_client.llm import RulePlanner  # noqa: E402
 from ffmpeg_client.session_app import make_server  # noqa: E402
 
 
@@ -46,7 +48,8 @@ class SessionAppTests(unittest.TestCase):
             ws = Path(tmp)
             clip = ws / "in.mp4"
             make_clip(clip)
-            server = make_server(ws, host="127.0.0.1", port=0)
+            with mock.patch("ffmpeg_client.session.planner_for_session", return_value=RulePlanner()):
+                server = make_server(ws, host="127.0.0.1", port=0)
             thread = threading.Thread(target=server.serve_forever, daemon=True)
             thread.start()
             try:
