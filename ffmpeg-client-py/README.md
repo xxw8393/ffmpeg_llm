@@ -4,7 +4,7 @@
 → 白名单编译成 `ffmpeg argv` → 执行 → 回读产物校验。
 **不会就说不会**：超出能力边界或没听懂的需求会显式拒绝，绝不生成看似成功的产物。
 
-当前版本 `0.3.2`：25 类本机能力 + 6 类云端专属能力 / 19 种容器 /
+当前版本 `0.3.3`：25 类本机能力 + 6 类云端专属能力 / 19 种容器 /
 77 个逃生口白名单滤镜 / 45 个 Output 字段 / 可插拔双模后端与异步任务层。
 **默认纯本地、零依赖、零成本、零网络**；云端能力要显式开启，没配 provider 就明确拒绝。
 
@@ -95,7 +95,7 @@ python -m ffmpeg_client.cli --voice-file cmd.wav --media in.mp4 --workspace ./ws
 python -m ffmpeg_client.session_app --workspace ./ws --desktop
 ```
 
-语音识别读工作区 `config.json` 的 `asr_bin`（默认 PATH 中的 `funasr-mnn`）和 `asr_model_dir`（含 `model.mnn` / `am.mvn` / `tokens.json`）。识别文本进入规划前会做项目口令纠错，例如「画面旋装九十度」收成「画面旋转90度」。
+语音识别读工作区 `config.json` 的 `asr_bin`（默认 PATH 中的 `funasr-mnn`）和 `asr_model_dir`（含 `model.mnn` / `am.mvn` / `tokens.json`）。`--voice` 的麦克风写在 `audio_device`，Windows 留空时自动选第一个。识别文本进入规划前会做项目口令纠错，例如「画面旋装九十度」收成「画面旋转90度」。
 
 `--json` 输出含 `status` / `backend` / `task` / `recognized` / `unsupported` /
 `outputs` / `validation`，可以直接喂给上层 Agent 做分支判断。

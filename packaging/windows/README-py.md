@@ -49,6 +49,18 @@ ffmpeg-client.bat --doctor
 
 素材和产物都放在 `workspace\` 里。路径不能跳出这个工作区。
 
+## 选择麦克风
+
+`--voice` 默认使用找到的第一个麦克风。想换一个，先查看设备名：
+
+```bat
+bin\ffmpeg.exe -list_devices true -f dshow -i dummy
+```
+
+再把标有 `(audio)` 的设备名填进 `workspace\config.json`，例如 `"audio_device": "Microphone (Realtek Audio)"`。留空即恢复自动选择。
+
+会话窗口里的语音使用系统默认麦克风，请在系统声音设置里切换。
+
 ## 能做什么
 
 本机可直接做的常见操作：

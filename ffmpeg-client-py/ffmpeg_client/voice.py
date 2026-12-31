@@ -5,6 +5,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 from .asr_provider import LocalAsrConfig
@@ -135,6 +136,10 @@ def record_argv_for(os_name: str, dst: str | Path, device: str | None = None) ->
         raise ValueError(f"不支持的录音平台：{os_name}")
     fmt, default_dev = defaults[os_name]
     chosen = (device or "").strip() or default_dev
+    if os_name == "windows" and not chosen.startswith(("audio=", "video=")):
+        chosen = "audio=" + chosen
+    elif os_name == "macos" and ":" not in chosen:
+        chosen = ":" + chosen
     return [
         ffmpeg_bin(), "-hide_banner", "-y", "-f", fmt, "-i", chosen,
         "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", str(dst),
@@ -149,37 +154,123 @@ def _current_os() -> str:
     return "linux"
 
 
-def record_until_enter(dst: str | Path) -> Path:
+def configured_audio_device(workspace: str | Path) -> str:
+    """环境变量 FFMPEG_AUDIO_DEVICE 优先于 config.json 的 audio_device。"""
+    env = (os.environ.get("FFMPEG_AUDIO_DEVICE") or "").strip()
+    return env or str(UserConfig.load(workspace).audio_device or "").strip()
+
+
+def parse_dshow_audio_devices(listing: str) -> list[str]:
+    """从 `ffmpeg -list_devices true -f dshow -i dummy` 的输出里取录音设备，纯音频设备在前。"""
+    audio: list[str] = []
+    mixed: list[str] = []
+    legacy_audio = False
+    for raw in listing.splitlines():
+        line = raw.strip()
+        if line.startswith("["):
+            line = line.partition("]")[2].strip()
+        if line.startswith("DirectShow video devices"):
+            legacy_audio = False
+        elif line.startswith("DirectShow audio devices"):
+            legacy_audio = True
+        if not line.startswith('"'):
+            continue
+        end = line.rfind('"')
+        if end <= 1:
+            continue
+        name, rest = line[1:end], line[end + 1:].strip()
+        if rest.startswith("(") and rest.endswith(")"):
+            kinds = [k.strip() for k in rest[1:-1].split(",")]
+            if kinds == ["audio"]:
+                audio.append(name)
+            elif "audio" in kinds:
+                mixed.append(name)
+        elif not rest and legacy_audio:
+            audio.append(name)
+    return audio + mixed
+
+
+def _list_dshow_devices() -> str:
+    try:
+        proc = subprocess.run(
+            [ffmpeg_bin(), "-hide_banner", "-list_devices", "true", "-f", "dshow", "-i", "dummy"],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+            timeout=15,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    return proc.stderr.decode("utf-8", errors="replace")
+
+
+def select_audio_device(os_name: str, configured: str, list_devices=_list_dshow_devices) -> str:
+    """已配置则直接用；Windows 未配置时自动选第一个麦克风。"""
+    configured = (configured or "").strip()
+    if configured or os_name != "windows":
+        return configured
+    devices = parse_dshow_audio_devices(list_devices())
+    if not devices:
+        raise RuntimeError(
+            "没有找到可用的麦克风。请检查麦克风是否已连接、Windows 隐私设置是否允许访问麦克风，"
+            "或在 config.json 的 audio_device 里填写设备名。"
+        )
+    return devices[0]
+
+
+def record_with_argv(argv: list[str], dst: str | Path, wait) -> Path:
+    """启动录音进程，wait() 返回后停止，并确认拿到的是本次录音。"""
+    dst_p = Path(dst)
+    # 清掉上一次录音，避免本次失败时把旧口令再执行一遍。
+    try:
+        dst_p.unlink(missing_ok=True)
+    except OSError as e:
+        raise RuntimeError(f"无法清理上一次录音：{e}") from e
+    with tempfile.TemporaryFile() as log:
+        try:
+            proc = subprocess.Popen(
+                argv, shell=False, stdin=subprocess.PIPE,
+                stdout=subprocess.DEVNULL, stderr=log,
+            )
+        except OSError as e:
+            raise RuntimeError(f"启动录音失败：{e}") from e
+        try:
+            wait()
+        except Exception as e:
+            proc.kill()
+            proc.wait()
+            raise RuntimeError(f"读取回车失败：{e}") from e
+        try:
+            proc.communicate(input=b"q\n", timeout=30)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
+            raise RuntimeError("等待录音结束超时。") from None
+        log.seek(0)
+        stderr = log.read().decode("utf-8", errors="replace")
+    if not dst_p.is_file() or wav_is_too_short(dst_p):
+        raise RuntimeError(
+            "录音失败或音频过短。请检查麦克风权限，或在 config.json 的 audio_device"
+            "（也可用环境变量 FFMPEG_AUDIO_DEVICE）里指定麦克风。\n" + stderr[-400:]
+        )
+    return dst_p
+
+
+def record_until_enter(dst: str | Path, device: str | None = None) -> Path:
     if not sys.stdin.isatty():
         raise RuntimeError("当前不是交互终端，无法录音。请改用 --voice-file <wav>。")
     dst_p = Path(dst)
     dst_p.parent.mkdir(parents=True, exist_ok=True)
-    device = os.environ.get("FFMPEG_AUDIO_DEVICE")
-    argv = record_argv_for(_current_os(), dst_p, device)
-    proc = subprocess.Popen(
-        argv, shell=False, stdin=subprocess.PIPE,
-        stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
-        text=True,
-    )
-    print("正在录音，按回车结束…", file=sys.stderr)
-    try:
+    if device is None:
+        device = os.environ.get("FFMPEG_AUDIO_DEVICE") or ""
+    os_name = _current_os()
+    chosen = select_audio_device(os_name, device)
+    argv = record_argv_for(os_name, dst_p, chosen)
+
+    def wait():
+        shown = f"（麦克风：{chosen}）" if chosen else ""
+        print(f"正在录音{shown}，按回车结束…", file=sys.stderr)
         sys.stdin.readline()
-    except Exception as e:
-        proc.kill()
-        raise RuntimeError(f"读取回车失败：{e}") from e
-    try:
-        if proc.stdin:
-            proc.stdin.write("q\n")
-            proc.stdin.flush()
-    except OSError:
-        pass
-    _stdout, stderr = proc.communicate(timeout=30)
-    if not dst_p.is_file() or wav_is_too_short(dst_p):
-        tail = (stderr or "")[-400:]
-        raise RuntimeError(
-            "录音失败或音频过短。请检查麦克风权限，或设置 FFMPEG_AUDIO_DEVICE。\n" + tail
-        )
-    return dst_p
+
+    return record_with_argv(argv, dst_p, wait)
 
 
 def transcribe_wav_raw(cfg: LocalAsrConfig, wav: str | Path, work_dir: str | Path) -> str:
@@ -218,7 +309,8 @@ def capture_voice_prompt(workspace: str | Path, voice_file: str | None = None) -
     ws.mkdir(parents=True, exist_ok=True)
     voice_dir = ws / "_voice"
     voice_dir.mkdir(parents=True, exist_ok=True)
-    wav = Path(voice_file) if voice_file else record_until_enter(voice_dir / "cmd.wav")
+    wav = Path(voice_file) if voice_file else record_until_enter(
+        voice_dir / "cmd.wav", configured_audio_device(ws))
     cfg = asr_config_from_workspace(ws)
     try:
         raw = transcribe_wav_raw(cfg, wav, voice_dir)

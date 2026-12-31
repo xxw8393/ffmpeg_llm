@@ -53,6 +53,15 @@ chmod +x start-session.sh ffmpeg-client.sh bin/*
 
 素材和产物都放在 `workspace/` 里。路径不能跳出这个工作区。
 
+## 选择麦克风
+
+想给 `--voice` 换一个麦克风，先查看设备，再填进 `workspace/config.json` 的 `audio_device`。留空即恢复默认。
+
+- macOS：运行 `bin/ffmpeg -f avfoundation -list_devices true -i ""`，填音频设备的编号，例如 `"audio_device": "1"`。
+- Linux：运行 `pactl list short sources`，填设备名。
+
+会话窗口里的语音使用系统默认麦克风，请在系统声音设置里切换。
+
 ## 能做什么
 
 本机可直接做的常见操作：

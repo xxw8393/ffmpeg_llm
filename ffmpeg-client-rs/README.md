@@ -8,7 +8,7 @@ ffmpeg-client-py/     Python 3.10+ 版（95 单测 / 33 demo）
 ffmpeg-client-rs/     Rust 1.99+ 版（55 测试 / 40 demo）  ← 本目录
 ```
 
-当前版本 `0.3.2`。两版都用同一套 `CAPABILITIES`（25 类本机）、
+当前版本 `0.3.3`。两版都用同一套 `CAPABILITIES`（25 类本机）、
 `CLOUD_CAPABILITIES`（6 类云端专属）、`UNSUPPORTED_HINTS`（硬拒绝清单）、
 19 种容器、77 个逃生口白名单滤镜、45 个 `Output` 字段，
 以及同一套双模后端与 `submit→poll→fetch` 任务语义。
@@ -97,7 +97,7 @@ $BIN "把这个视频超分增强到 1080p" \
 `--voice` `--voice-file`。
 
 `--voice` / `--voice-file` 会先把声音识别成文字，再做项目口令纠错，然后走原来的自然语言入口。
-工作区 `config.json` 可设 `asr_bin` / `asr_model_dir` / `asr_language`；`asr_bin` 为空时默认 `funasr-mnn`。`asr_model_dir` 应指向含 `model.mnn` / `am.mvn` / `tokens.json` 的目录。
+工作区 `config.json` 可设 `asr_bin` / `asr_model_dir` / `asr_language` / `audio_device`（`--voice` 的麦克风，Windows 留空时自动选第一个）；`asr_bin` 为空时默认 `funasr-mnn`。`asr_model_dir` 应指向含 `model.mnn` / `am.mvn` / `tokens.json` 的目录。
 纠错只改高置信近音和命令数字，例如「画面旋装九十度」→「画面旋转90度」；改不动就保留原文。
 
 `--json` 输出含 `ok` / `status` / `backend` / `task` / `recognized` / `unsupported` /

@@ -3,7 +3,7 @@
 用自然语言驱动 FFmpeg：LLM 只输出**结构化编辑计划**，白名单编译器把它变成
 受控的 `ffmpeg argv`，执行后回读产物校验；**不会就说不会**，超出边界的需求显式拒绝。
 
-当前版本 `0.3.2`。两个目录是**逐能力对等实现**，同一套 Plan 语义、同一套安全边界、
+当前版本 `0.3.3`。两个目录是**逐能力对等实现**，同一套 Plan 语义、同一套安全边界、
 同一套五态结果、同一套双模后端：
 
 | 目录 | 语言 | 依赖 | 测试 | 演示 |
@@ -167,6 +167,7 @@ BGM 混音 / 响度归一化 / 淡入淡出 · 画质档 / crf / 码率 / 体积
 
 语音口令走同一条自然语言链路：`--voice` / `--voice-file` 先把声音转成文字，再交给原来的 `chat()`。
 识别后端读 `<workspace>/config.json` 的 `asr_bin`（默认 PATH 里的 `funasr-mnn`）和 `asr_model_dir`，契约仍是 16kHz 单声道 WAV → `.srt`。
+`--voice` 的麦克风写在 `audio_device`（Windows 填设备名，macOS 填编号，Linux 填 PulseAudio 源名）；留空时 Windows 自动选第一个麦克风。环境变量 `FFMPEG_AUDIO_DEVICE` 可临时覆盖。
 本仓库的 `funasr-mnn` 会把 16kHz WAV 识别成 `.srt`；`asr_bin` 指向该二进制，`asr_model_dir` 指向含 `model.mnn` / `am.mvn` / `tokens.json` 的目录。
 进入规划前会对项目口令做高置信纠错：近音动作词和 `度/秒/倍/%` 前的中文数字会收成规划器能解析的写法，例如「画面旋装九十度」→「画面旋转90度」。
 

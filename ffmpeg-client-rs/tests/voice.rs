@@ -2,7 +2,8 @@
 use ffmpeg_client::asr::LocalAsrConfig;
 use ffmpeg_client::runner::ffmpeg_bin;
 use ffmpeg_client::voice::{
-    normalize_voice_prompt, record_argv_for, resolve_asr_bin, srt_to_prompt,
+    audio_device_from, normalize_voice_prompt, parse_dshow_audio_devices, record_argv_for,
+    record_with_argv, select_audio_device, resolve_asr_bin, srt_to_prompt,
     transcribe_wav_to_prompt, wav_is_too_short,
 };
 use std::fs;
@@ -401,4 +402,91 @@ fn cli_voice_requires_interactive_stdin() {
         String::from_utf8_lossy(&out.stderr)
     );
     assert!(err.contains("voice-file") || err.contains("交互"), "{err}");
+}
+
+#[test]
+fn audio_device_env_overrides_config() {
+    let dir = tmp("devcfg");
+    let mut cfg = ffmpeg_client::config::UserConfig::load(&dir);
+    cfg.apply_patch_str(r#"{"audio_device":"USB Mic"}"#).unwrap();
+    cfg.save(&dir).unwrap();
+    let saved = ffmpeg_client::config::UserConfig::load(&dir).audio_device;
+    assert_eq!(audio_device_from("", &saved), "USB Mic");
+    assert_eq!(audio_device_from("Other Mic", &saved), "Other Mic");
+}
+
+#[test]
+fn config_with_bom_is_readable() {
+    let dir = tmp("bom");
+    fs::write(dir.join("config.json"), "\u{feff}{\"audio_device\":\"1\"}").unwrap();
+    assert_eq!(ffmpeg_client::config::UserConfig::load(&dir).audio_device, "1");
+}
+
+#[test]
+fn record_argv_fills_device_prefix() {
+    let dev = |os: &str, d: &str| record_argv_for(os, Path::new("cmd.wav"), Some(d)).unwrap()[6].clone();
+    assert_eq!(dev("windows", "麦克风 (Realtek Audio)"), "audio=麦克风 (Realtek Audio)");
+    assert_eq!(dev("windows", "audio=USB Mic"), "audio=USB Mic");
+    assert_eq!(dev("macos", "1"), ":1");
+    assert_eq!(dev("linux", "alsa_input.usb"), "alsa_input.usb");
+}
+
+#[test]
+fn parse_dshow_audio_devices_modern_and_legacy() {
+    let modern = "[in#0 @ 000001] \"Integrated Camera\" (video)\n\
+        [in#0 @ 000001]   Alternative name \"@device_pnp_cam\"\n\
+        [in#0 @ 000001] \"Capture Card\" (video, audio)\n\
+        [in#0 @ 000001] \"麦克风阵列 (Realtek(R) Audio)\" (audio)\n\
+        [in#0 @ 000001]   Alternative name \"@device_cm_mic\"\n\
+        [in#0 @ 000001] \"USB Mic\" (audio)\r\n";
+    assert_eq!(parse_dshow_audio_devices(modern),
+        vec!["麦克风阵列 (Realtek(R) Audio)", "USB Mic", "Capture Card"]);
+    let legacy = "[dshow @ 01] DirectShow video devices (some may be both video and audio devices)\n\
+        [dshow @ 01]  \"Integrated Camera\"\n\
+        [dshow @ 01]     Alternative name \"@device_pnp_cam\"\n\
+        [dshow @ 01] DirectShow audio devices\n\
+        [dshow @ 01]  \"Old Mic\"\n\
+        [dshow @ 01]     Alternative name \"@device_cm_mic\"\n";
+    assert_eq!(parse_dshow_audio_devices(legacy), vec!["Old Mic"]);
+}
+
+#[test]
+fn select_audio_device_picks_first_on_windows() {
+    let listing = || "[in#0 @ 01] \"USB Mic\" (audio)\n".to_string();
+    assert_eq!(select_audio_device("windows", "", listing).unwrap(), "USB Mic");
+    assert_eq!(select_audio_device("windows", "Mine", listing).unwrap(), "Mine");
+    assert_eq!(select_audio_device("macos", "", listing).unwrap(), "");
+    let err = select_audio_device("windows", "", String::new).unwrap_err();
+    assert!(err.contains("麦克风"), "{err}");
+}
+
+fn py_argv(code: &str, extra: &[&Path]) -> Vec<String> {
+    let py = if cfg!(windows) { "python" } else { "python3" };
+    let mut argv = vec![py.to_string(), "-c".into(), code.into()];
+    argv.extend(extra.iter().map(|p| p.to_string_lossy().to_string()));
+    argv
+}
+
+#[test]
+fn failed_recording_does_not_reuse_previous_wav() {
+    let dir = tmp("stalerec");
+    let wav = dir.join("cmd.wav");
+    write_wav(&wav, 3200);
+    let argv = py_argv("import sys; sys.stderr.write('no device'); sys.exit(1)", &[]);
+    let err = record_with_argv(&argv, &wav, || Ok(())).unwrap_err();
+    assert!(err.contains("no device"), "{err}");
+    assert!(!wav.exists());
+}
+
+#[test]
+fn successful_recording_returns_new_wav() {
+    let dir = tmp("okrec");
+    let src = dir.join("src.wav");
+    write_wav(&src, 3200);
+    let wav = dir.join("cmd.wav");
+    let argv = py_argv(
+        "import shutil, sys; sys.stderr.write('x' * 300000); sys.stdin.readline(); shutil.copy(sys.argv[1], sys.argv[2])",
+        &[&src, &wav],
+    );
+    assert_eq!(record_with_argv(&argv, &wav, || Ok(())).unwrap(), wav);
 }

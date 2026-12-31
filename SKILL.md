@@ -144,4 +144,4 @@ ffmpeg-client --set-config '{"llm_base_url":"http://127.0.0.1:11434/v1","llm_mod
 ffmpeg-client --config --workspace ./ws
 ```
 
-可配置字段：`llm_base_url`、`llm_model`、`llm_api_key`、`asr_bin`、`asr_model_dir`、`asr_language`、`default_preset`（`douyin`/`xiaohongshu`/`bilibili`/`youtube`）、`default_loudnorm`、`default_subtitle_font`、`ffmpeg_bin`、`ffprobe_bin`、`denoise_model`。
+可配置字段：`llm_base_url`、`llm_model`、`llm_api_key`、`asr_bin`、`asr_model_dir`、`asr_language`、`audio_device`（`--voice` 的麦克风）、`default_preset`（`douyin`/`xiaohongshu`/`bilibili`/`youtube`）、`default_loudnorm`、`default_subtitle_font`、`ffmpeg_bin`、`ffprobe_bin`、`denoise_model`。

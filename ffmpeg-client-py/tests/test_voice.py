@@ -8,15 +8,20 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from ffmpeg_client.config import apply_packaged_runtime  # noqa: E402
+from ffmpeg_client.config import UserConfig, apply_packaged_runtime  # noqa: E402
 from ffmpeg_client.runner import ffmpeg_bin  # noqa: E402
 from ffmpeg_client.voice import (  # noqa: E402
     asr_config_from_workspace,
+    configured_audio_device,
+    parse_dshow_audio_devices,
+    record_with_argv,
+    select_audio_device,
     normalize_voice_prompt,
     record_argv_for,
     resolve_asr_bin,
@@ -162,6 +167,80 @@ class TestVoice(unittest.TestCase):
     def test_record_argv_device_override(self):
         argv = record_argv_for("macos", "cmd.wav", ":1")
         self.assertEqual(argv[argv.index("-i") + 1], ":1")
+
+    def test_audio_device_env_overrides_config(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = UserConfig.load(tmp)
+            cfg.apply_patch({"audio_device": "USB Mic"})
+            cfg.save(tmp)
+            with mock.patch.dict(os.environ, {"FFMPEG_AUDIO_DEVICE": ""}):
+                self.assertEqual(configured_audio_device(tmp), "USB Mic")
+            with mock.patch.dict(os.environ, {"FFMPEG_AUDIO_DEVICE": "Other Mic"}):
+                self.assertEqual(configured_audio_device(tmp), "Other Mic")
+
+    def test_config_with_bom_is_readable(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "config.json").write_text('{"audio_device":"1"}', encoding="utf-8-sig")
+            self.assertEqual(UserConfig.load(tmp).audio_device, "1")
+
+    def test_record_argv_fills_device_prefix(self):
+        def dev(os_name, device):
+            argv = record_argv_for(os_name, "cmd.wav", device)
+            return argv[argv.index("-i") + 1]
+        self.assertEqual(dev("windows", "麦克风 (Realtek Audio)"), "audio=麦克风 (Realtek Audio)")
+        self.assertEqual(dev("windows", "audio=USB Mic"), "audio=USB Mic")
+        self.assertEqual(dev("macos", "1"), ":1")
+        self.assertEqual(dev("linux", "alsa_input.usb"), "alsa_input.usb")
+
+    def test_parse_dshow_audio_devices(self):
+        modern = (
+            '[in#0 @ 000001] "Integrated Camera" (video)\n'
+            '[in#0 @ 000001]   Alternative name "@device_pnp_cam"\n'
+            '[in#0 @ 000001] "Capture Card" (video, audio)\n'
+            '[in#0 @ 000001] "麦克风阵列 (Realtek(R) Audio)" (audio)\n'
+            '[in#0 @ 000001]   Alternative name "@device_cm_mic"\n'
+            '[in#0 @ 000001] "USB Mic" (audio)\r\n'
+        )
+        self.assertEqual(parse_dshow_audio_devices(modern),
+                         ["麦克风阵列 (Realtek(R) Audio)", "USB Mic", "Capture Card"])
+        legacy = (
+            '[dshow @ 01] DirectShow video devices (some may be both video and audio devices)\n'
+            '[dshow @ 01]  "Integrated Camera"\n'
+            '[dshow @ 01]     Alternative name "@device_pnp_cam"\n'
+            '[dshow @ 01] DirectShow audio devices\n'
+            '[dshow @ 01]  "Old Mic"\n'
+            '[dshow @ 01]     Alternative name "@device_cm_mic"\n'
+        )
+        self.assertEqual(parse_dshow_audio_devices(legacy), ["Old Mic"])
+
+    def test_select_audio_device(self):
+        listing = '[in#0 @ 01] "USB Mic" (audio)\n'
+        self.assertEqual(select_audio_device("windows", "", lambda: listing), "USB Mic")
+        self.assertEqual(select_audio_device("windows", "Mine", lambda: listing), "Mine")
+        self.assertEqual(select_audio_device("macos", "", lambda: listing), "")
+        with self.assertRaises(RuntimeError) as ctx:
+            select_audio_device("windows", "", lambda: "")
+        self.assertIn("麦克风", str(ctx.exception))
+
+    def test_failed_recording_does_not_reuse_previous_wav(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            wav = Path(tmp) / "cmd.wav"
+            write_wav(wav, 3200)
+            argv = [sys.executable, "-c", "import sys; sys.stderr.write('no device'); sys.exit(1)"]
+            with self.assertRaises(RuntimeError) as ctx:
+                record_with_argv(argv, wav, lambda: None)
+            self.assertIn("no device", str(ctx.exception))
+            self.assertFalse(wav.exists())
+
+    def test_successful_recording_returns_new_wav(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / "src.wav"
+            write_wav(src, 3200)
+            wav = Path(tmp) / "cmd.wav"
+            code = ("import shutil, sys; sys.stderr.write('x' * 300000); "
+                    "sys.stdin.readline(); shutil.copy(sys.argv[1], sys.argv[2])")
+            argv = [sys.executable, "-c", code, str(src), str(wav)]
+            self.assertEqual(record_with_argv(argv, wav, lambda: None), wav)
 
     def test_wav_too_short_detects_header_only(self):
         with tempfile.TemporaryDirectory() as tmp:

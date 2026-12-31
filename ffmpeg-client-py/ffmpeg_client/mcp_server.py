@@ -97,7 +97,7 @@ def handle_request(req: dict[str, Any], client: FFmpegClient) -> dict[str, Any] 
         return _ok(msg_id, {
             "protocolVersion": "2024-11-05",
             "capabilities": {"tools": {}},
-            "serverInfo": {"name": "ffmpeg-client-py", "version": "0.3.2"},
+            "serverInfo": {"name": "ffmpeg-client-py", "version": "0.3.3"},
         })
     if method == "tools/list":
         return _ok(msg_id, {"tools": TOOLS})

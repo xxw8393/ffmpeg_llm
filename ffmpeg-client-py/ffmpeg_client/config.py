@@ -19,6 +19,7 @@ class UserConfig:
     asr_bin: str = ""
     asr_model_dir: str = ""
     asr_language: str = ""
+    audio_device: str = ""  # --voice 使用的麦克风，空则自动选择
     default_preset: str = ""
     default_loudnorm: float | None = None
     default_subtitle_font: str = ""
@@ -36,7 +37,7 @@ class UserConfig:
         if not p.is_file():
             return cls()
         try:
-            data = json.loads(p.read_text(encoding="utf-8"))
+            data = json.loads(p.read_text(encoding="utf-8-sig"))
         except Exception:
             return cls()
         cfg = cls()

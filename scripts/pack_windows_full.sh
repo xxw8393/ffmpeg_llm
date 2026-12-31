@@ -50,6 +50,7 @@ cfg = {
     "llm_model": "qwen2.5:7b",
     "llm_api_key": "",
     "asr_bin": "bin\\\\funasr-mnn.exe" if (bin_dir / "funasr-mnn.exe").is_file() else "funasr-mnn",
+    "audio_device": "",
     "asr_model_dir": "asr\\\\models",
     "ffmpeg_bin": "ffmpeg.exe" if (bin_dir / "ffmpeg.exe").is_file() else "",
     "ffprobe_bin": "ffprobe.exe" if (bin_dir / "ffprobe.exe").is_file() else "",

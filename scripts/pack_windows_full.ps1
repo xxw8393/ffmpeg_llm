@@ -64,6 +64,7 @@ function Copy-Common([string]$Dest) {
         llm_model     = "qwen2.5:7b"
         llm_api_key   = ""
         asr_bin       = "bin\\funasr-mnn.exe"
+        audio_device  = ""
         asr_model_dir = "asr\\models"
         ffmpeg_bin    = "bin\\ffmpeg.exe"
         ffprobe_bin   = "bin\\ffprobe.exe"

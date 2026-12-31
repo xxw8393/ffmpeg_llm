@@ -92,6 +92,7 @@ cfg = {
     "llm_model": "",
     "llm_api_key": "",
     "asr_bin": "bin/funasr-mnn",
+    "audio_device": "",
     "asr_model_dir": "asr/models",
     "ffmpeg_bin": "bin/ffmpeg",
     "ffprobe_bin": "bin/ffprobe",

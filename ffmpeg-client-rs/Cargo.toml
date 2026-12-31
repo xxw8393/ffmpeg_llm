@@ -1,6 +1,6 @@
 [package]
 name = "ffmpeg-client"
-version = "0.3.2"
+version = "0.3.3"
 edition = "2021"
 description = "Natural-language driven FFmpeg client (Rust, zero crate dependencies, pluggable cloud backends)"
 license = "MIT"

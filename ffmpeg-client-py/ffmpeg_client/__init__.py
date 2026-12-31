@@ -30,4 +30,4 @@ __all__ = [
     "CloudProvider", "MockCloudProvider", "TaskRunner", "TaskRecord",
     "mock_cloud_client",
 ]
-__version__ = "0.3.2"
+__version__ = "0.3.3"

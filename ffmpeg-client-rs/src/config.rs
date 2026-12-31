@@ -16,6 +16,8 @@ pub struct UserConfig {
     pub asr_bin: String,
     pub asr_model_dir: String,
     pub asr_language: String,
+    /// `--voice` 使用的麦克风，空则自动选择。
+    pub audio_device: String,
     pub default_preset: String,
     pub default_loudnorm: Option<f64>,
     pub default_subtitle_font: String,
@@ -34,7 +36,7 @@ impl UserConfig {
         let Ok(text) = fs::read_to_string(&p) else {
             return Self::default();
         };
-        let Ok(val) = crate::json::parse(&text) else {
+        let Ok(val) = crate::json::parse(text.trim_start_matches('\u{feff}')) else {
             return Self::default();
         };
         let mut cfg = Self::default();
@@ -61,6 +63,7 @@ impl UserConfig {
                 "llm_api_key" => if let Some(s) = v.as_str() { self.llm_api_key = s.to_string(); },
                 "asr_bin" => if let Some(s) = v.as_str() { self.asr_bin = s.to_string(); },
                 "asr_model_dir" => if let Some(s) = v.as_str() { self.asr_model_dir = s.to_string(); },
+                "audio_device" => if let Some(s) = v.as_str() { self.audio_device = s.to_string(); },
                 "asr_language" => if let Some(s) = v.as_str() { self.asr_language = s.to_string(); },
                 "default_preset" => if let Some(s) = v.as_str() { self.default_preset = s.to_string(); },
                 "default_loudnorm" => self.default_loudnorm = v.as_f64(),
@@ -87,6 +90,7 @@ impl UserConfig {
             ("asr_bin", jstr(&self.asr_bin)),
             ("asr_model_dir", jstr(&self.asr_model_dir)),
             ("asr_language", jstr(&self.asr_language)),
+            ("audio_device", jstr(&self.audio_device)),
             ("default_preset", jstr(&self.default_preset)),
             ("default_loudnorm", jopt_num(self.default_loudnorm)),
             ("default_subtitle_font", jstr(&self.default_subtitle_font)),

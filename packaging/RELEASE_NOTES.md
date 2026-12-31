@@ -1,19 +1,14 @@
-# ffmpeg-llm v0.3.2
+# ffmpeg-llm v0.3.3
 
-这一版加入语音口令、可持续剪辑会话，以及 Rust / Python 分开的三端完整包。
+这一版改进了 `--voice` 语音口令的麦克风选择和录音。
 
 ## 主要变化
 
-- 支持 `--voice` / `--voice-file` 语音口令，默认识别 Paraformer-small，并对项目指令做高置信纠错
-- 新增持续剪辑会话和桌面窗口：可连续修改、修复上一版、撤销
-- Windows 默认规划走本机 Ollama：`http://127.0.0.1:11434/v1`，模型 `qwen2.5:7b`，无需 API Key
-- GitHub 发布 Rust / Python 分开的三端完整包，解压到本地就能用
-- Python 完整包是脚本压缩包，需要本机 Python 3；Rust 完整包是命令行客户端，不带 Python 脚本
-- 完整包内附带全功能 FFmpeg / FFprobe，覆盖字幕烧录、文字叠加等精简构建经常缺少的能力
-- 完整包内附 `README.md`，说明安装、用法、能力范围和明确不支持的事项
-- 完整包内置已链接 MNN 的 `funasr-mnn` 与 Paraformer-small 模型，解压后可直接用语音口令
-- Paraformer-small 的 MNN 模型由 GitHub 转换，并保存为备用 Release `asr-paraformer-small`
-- 修复 Windows 和 Linux 完整包的构建问题，三端打包前都会实际跑一次语音识别
+- 可以在 `workspace/config.json` 的 `audio_device` 里指定麦克风，环境变量 `FFMPEG_AUDIO_DEVICE` 可临时覆盖
+- Windows 未指定麦克风时，自动使用找到的第一个麦克风
+- 修复录音失败时会再次执行上一次语音口令的问题
+- 避免长时间录音因日志缓冲写满而卡住
+- 支持读取带 BOM 的 `config.json`
 
 ## 使用前
 

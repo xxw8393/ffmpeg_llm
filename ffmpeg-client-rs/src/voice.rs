@@ -231,10 +231,17 @@ pub fn record_argv_for(os: &str, dst: &Path, device: Option<&str>) -> Result<Vec
         "windows" => ("dshow", "audio=Microphone"),
         other => return Err(format!("不支持的录音平台：{other}")),
     };
-    let input = device
+    let chosen = device
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .unwrap_or(default_dev);
+    let input = if os == "windows" && !chosen.starts_with("audio=") && !chosen.starts_with("video=") {
+        format!("audio={chosen}")
+    } else if os == "macos" && !chosen.contains(':') {
+        format!(":{chosen}")
+    } else {
+        chosen.to_string()
+    };
     Ok(vec![
         ffmpeg_bin(),
         "-hide_banner".into(),
@@ -242,7 +249,7 @@ pub fn record_argv_for(os: &str, dst: &Path, device: Option<&str>) -> Result<Vec
         "-f".into(),
         fmt.into(),
         "-i".into(),
-        input.into(),
+        input,
         "-ac".into(),
         "1".into(),
         "-ar".into(),
@@ -263,18 +270,91 @@ fn current_os() -> &'static str {
     }
 }
 
-/// 从麦克风录音，直到用户按回车。需要交互式 stdin。
-pub fn record_until_enter(dst: impl AsRef<Path>) -> Result<PathBuf, String> {
-    if !io::stdin().is_terminal() {
-        return Err("当前不是交互终端，无法录音。请改用 --voice-file <wav>。".into());
+/// 环境变量 FFMPEG_AUDIO_DEVICE 优先于 config.json 的 audio_device。
+pub fn audio_device_from(env: &str, configured: &str) -> String {
+    let env = env.trim();
+    if env.is_empty() { configured.trim().to_string() } else { env.to_string() }
+}
+
+/// 从 `ffmpeg -list_devices true -f dshow -i dummy` 的输出里取录音设备，纯音频设备在前。
+pub fn parse_dshow_audio_devices(listing: &str) -> Vec<String> {
+    let mut audio = Vec::new();
+    let mut mixed = Vec::new();
+    let mut legacy_audio = false;
+    for raw in listing.lines() {
+        let mut line = raw.trim();
+        if line.starts_with('[') {
+            line = line.split_once(']').map(|(_, r)| r.trim()).unwrap_or("");
+        }
+        if line.starts_with("DirectShow video devices") {
+            legacy_audio = false;
+        } else if line.starts_with("DirectShow audio devices") {
+            legacy_audio = true;
+        }
+        if !line.starts_with('"') {
+            continue;
+        }
+        let end = line.rfind('"').unwrap_or(0);
+        if end <= 1 {
+            continue;
+        }
+        let name = line[1..end].to_string();
+        let rest = line[end + 1..].trim();
+        if let Some(inner) = rest.strip_prefix('(').and_then(|r| r.strip_suffix(')')) {
+            let kinds: Vec<&str> = inner.split(',').map(str::trim).collect();
+            if kinds == ["audio"] {
+                audio.push(name);
+            } else if kinds.contains(&"audio") {
+                mixed.push(name);
+            }
+        } else if rest.is_empty() && legacy_audio {
+            audio.push(name);
+        }
     }
-    let dst = dst.as_ref().to_path_buf();
-    if let Some(parent) = dst.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| format!("创建录音目录失败：{e}"))?;
+    audio.extend(mixed);
+    audio
+}
+
+fn list_dshow_devices() -> String {
+    Command::new(ffmpeg_bin())
+        .args(["-hide_banner", "-list_devices", "true", "-f", "dshow", "-i", "dummy"])
+        .stdin(Stdio::null())
+        .output()
+        .map(|o| String::from_utf8_lossy(&o.stderr).to_string())
+        .unwrap_or_default()
+}
+
+/// 已配置则直接用；Windows 未配置时自动选第一个麦克风。
+pub fn select_audio_device(
+    os: &str,
+    configured: &str,
+    list_devices: impl FnOnce() -> String,
+) -> Result<String, String> {
+    let configured = configured.trim();
+    if !configured.is_empty() || os != "windows" {
+        return Ok(configured.to_string());
     }
-    let device = std::env::var("FFMPEG_AUDIO_DEVICE").ok();
-    let argv = record_argv_for(current_os(), &dst, device.as_deref())?;
-    let mut child = Command::new(&argv[0])
+    parse_dshow_audio_devices(&list_devices()).into_iter().next().ok_or_else(|| {
+        "没有找到可用的麦克风。请检查麦克风是否已连接、Windows 隐私设置是否允许访问麦克风，\
+         或在 config.json 的 audio_device 里填写设备名。"
+            .to_string()
+    })
+}
+
+/// 启动录音进程，`wait` 返回后停止，并确认拿到的是本次录音。
+pub fn record_with_argv(
+    argv: &[String],
+    dst: &Path,
+    wait: impl FnOnce() -> Result<(), String>,
+) -> Result<PathBuf, String> {
+    let program = argv.first().ok_or("录音命令为空")?;
+    // 清掉上一次录音，避免本次失败时把旧口令再执行一遍。
+    match std::fs::remove_file(dst) {
+        Ok(()) => {}
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        Err(e) => return Err(format!("无法清理上一次录音：{e}")),
+    }
+    let mut child = Command::new(program)
         .args(&argv[1..])
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
@@ -282,27 +362,63 @@ pub fn record_until_enter(dst: impl AsRef<Path>) -> Result<PathBuf, String> {
         .spawn()
         .map_err(|e| format!("启动录音失败：{e}"))?;
 
-    eprintln!("正在录音，按回车结束…");
-    let mut line = String::new();
-    io::stdin()
-        .lock()
-        .read_line(&mut line)
-        .map_err(|e| format!("读取回车失败：{e}"))?;
+    // 后台持续读 stderr，防止管道写满后录音进程卡住。
+    let mut pipe = child.stderr.take();
+    let reader = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        if let Some(p) = pipe.as_mut() {
+            let _ = io::Read::read_to_end(p, &mut buf);
+        }
+        buf
+    });
 
+    if let Err(e) = wait() {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(e);
+    }
     if let Some(mut stdin) = child.stdin.take() {
         let _ = stdin.write_all(b"q\n");
     }
-    let output = child
-        .wait_with_output()
-        .map_err(|e| format!("等待录音结束失败：{e}"))?;
-    if !dst.is_file() || wav_is_too_short(&dst) {
-        let tail = String::from_utf8_lossy(&output.stderr);
+    child.wait().map_err(|e| format!("等待录音结束失败：{e}"))?;
+    let stderr = reader.join().unwrap_or_default();
+    if !dst.is_file() || wav_is_too_short(dst) {
+        let tail = String::from_utf8_lossy(&stderr);
         let tail = tail.chars().rev().take(400).collect::<String>().chars().rev().collect::<String>();
         return Err(format!(
-            "录音失败或音频过短。请检查麦克风权限，或设置 FFMPEG_AUDIO_DEVICE。\n{tail}"
+            "录音失败或音频过短。请检查麦克风权限，或在 config.json 的 audio_device\
+             （也可用环境变量 FFMPEG_AUDIO_DEVICE）里指定麦克风。\n{tail}"
         ));
     }
-    Ok(dst)
+    Ok(dst.to_path_buf())
+}
+
+/// 从麦克风录音，直到用户按回车。需要交互式 stdin。
+pub fn record_until_enter(dst: impl AsRef<Path>) -> Result<PathBuf, String> {
+    record_device_until_enter(dst.as_ref(), "")
+}
+
+fn record_device_until_enter(dst: &Path, configured: &str) -> Result<PathBuf, String> {
+    if !io::stdin().is_terminal() {
+        return Err("当前不是交互终端，无法录音。请改用 --voice-file <wav>。".into());
+    }
+    if let Some(parent) = dst.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| format!("创建录音目录失败：{e}"))?;
+    }
+    let env = std::env::var("FFMPEG_AUDIO_DEVICE").unwrap_or_default();
+    let os = current_os();
+    let chosen = select_audio_device(os, &audio_device_from(&env, configured), list_dshow_devices)?;
+    let argv = record_argv_for(os, dst, Some(&chosen))?;
+    record_with_argv(&argv, dst, || {
+        let shown = if chosen.is_empty() { String::new() } else { format!("（麦克风：{chosen}）") };
+        eprintln!("正在录音{shown}，按回车结束…");
+        let mut line = String::new();
+        io::stdin()
+            .lock()
+            .read_line(&mut line)
+            .map(|_| ())
+            .map_err(|e| format!("读取回车失败：{e}"))
+    })
 }
 
 /// 把 wav 规范成 16kHz 单声道后调用本地 ASR，返回未纠错的识别原文。
@@ -350,7 +466,7 @@ pub fn capture_voice_prompt(
     let wav = if let Some(path) = voice_file {
         PathBuf::from(path)
     } else {
-        record_until_enter(voice_dir.join("cmd.wav"))?
+        record_device_until_enter(&voice_dir.join("cmd.wav"), &UserConfig::load(workspace).audio_device)?
     };
     let cfg = asr_config_from_workspace(workspace);
     let raw = transcribe_wav_raw(&cfg, &wav, &voice_dir)?;
