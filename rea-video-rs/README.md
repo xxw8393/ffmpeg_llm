@@ -70,6 +70,39 @@ shot 文件引用的 `frames/` 路径真实存在。
 这些走 `CloudProvider`（先 dry-run 看调用次数/费用、确认后才付费）或 Python 侧模型；
 工具层生成的 `remake.md` 只给路线，不假装已经出片。
 
+## 零浏览器看 / 录层（`src/viewrec.rs`）
+
+技术方案见顶层 `技术方案-12-零浏览器看录层.md`。零 crate、零浏览器二进制。
+
+```bash
+./target/release/rea-video-rs storyboard --frames out/ref/frames -o storyboard.jpg --cols 3
+./target/release/rea-video-rs compare    --left a.jpg --right b.jpg -o compare.jpg
+./target/release/rea-video-rs contact    --frames out/ref/frames -o contact.html
+./target/release/rea-video-rs record     --ir scenes.json -o canvas.mp4 --backend filter
+./target/release/rea-video-rs record     --ir scenes.json -o canvas.mp4 --backend raw
+./target/release/rea-video-rs ir-demo    -o scenes.json
+```
+
+`traj_expr()` 把重心轨迹编译成分段线性插值表达式（系数全为数值常量，标识符走 10 词白名单）；
+`raw_frame()` 是逐帧 RGBA 像素算法，与 Python 版一致，因此两版首帧 sha256 相同。
+`std::process::Command` 全程 argv 列表；raw 后端用 `Stdio::piped()` 把帧写进 ffmpeg stdin。
+`sha256_hex` 借系统 `sha256sum`，不引 crypto crate。
+
+## 闭环管线（`src/pipeline.rs`，待办 01–11）
+
+与 `rea-video-py/pipeline.py` 逐逻辑对等：同样 8 个子命令、同样容差（切点 0.06s /
+时长 0.10s）、同样三段式报告与 `SYSTEM_PROMPT`。零 crate；`probe_media` 用 ffprobe JSON，
+`review` 的 mock provider 用本地任务文件打通 submit→poll→fetch。
+
+```bash
+./target/release/rea-video-rs plan-diff --plan P.json --breakdown out/ref/breakdown.json
+./target/release/rea-video-rs audit --plan P.json --breakdown out/ref/breakdown.json -o audit.md
+./target/release/rea-video-rs drive --breakdown out/ref/breakdown.json -o drive_plan.json
+./target/release/rea-video-rs guard -o guard.md
+```
+
+两版 `audit.md` / `guard.md` 逐字节相同（用 `pyval` 与紧凑 `dump` 统一数字渲染）；
+六个结构化命令解析级完全一致。
 ## 与 Python 版的对等验证
 
 同一条 3 镜 6 秒合成视频，两版：

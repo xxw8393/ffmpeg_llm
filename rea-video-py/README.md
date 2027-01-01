@@ -34,6 +34,42 @@ python rea_video.py videomd   out/ref          # 从 breakdown.json 重建包
 也不假装成功——对应字段写 `null` / `unavailable` / `note` 说明，
 需要时走 `CloudProvider` 或 Python 侧模型。
 
+## 零浏览器看 / 录层（`viewrec.py`）
+
+技术方案见顶层 `技术方案-12-零浏览器看录层.md`。**全程不调用 chrome / chromium /
+remotion / node / npx**，只借用户已有浏览器打开本地单文件 HTML。
+
+```bash
+python viewrec.py storyboard --frames out/ref/frames -o storyboard.jpg --cols 3
+python viewrec.py compare    --left a.jpg --right b.jpg -o compare.jpg
+python viewrec.py contact    --frames out/ref/frames -o contact.html
+python viewrec.py record     --ir scenes.json -o canvas.mp4 --backend filter   # IR → filtergraph
+python viewrec.py record     --ir scenes.json -o canvas.mp4 --backend raw      # 逐帧 RGBA pipe
+python viewrec.py ir-demo    -o scenes.json                                  # 零素材示例 IR
+```
+
+- **看**：`tile` 网格图、`hstack` 左右对比图、单文件 HTML+Canvas2D 查看页（零外链）。
+- **录**：把参数化绘制信息（底色 / 前景色 / 块数 / 范围 / 重心轨迹）编译成
+  `drawbox`/`drawtext` + 逐帧表达式；需要真像素时用 `rawvideo` pipe 写 RGBA。
+- `gradient` 层用 filter 后端会**显式报错**，要求切 raw，不静默降级；`--dry-run` 只打印 argv。
+- 与 Rust 版逐逻辑对等：argv 逐 token 相同、raw 首帧哈希相同、contact.html 逐字节相同。
+
+## 闭环管线（`pipeline.py`，待办 01–11）
+
+```bash
+python pipeline.py plan-diff --plan P.json --breakdown out/ref/breakdown.json
+python pipeline.py audit     --plan P.json --breakdown out/ref/breakdown.json -o audit.md
+python pipeline.py semantics --plan P.json --breakdown out/ref/breakdown.json
+python pipeline.py review    --breakdown out/ref/breakdown.json --provider mock --workspace .
+python pipeline.py drive     --breakdown out/ref/breakdown.json -o drive_plan.json
+python pipeline.py remake    --breakdown out/ref/breakdown.json            # dry-run 看费用
+python pipeline.py verify    --plan drive_plan.json --breakdown out/ref/breakdown.json --media out.mp4
+python pipeline.py guard     -o guard.md
+```
+
+以生成时的 Plan 为参考答案，与拆出的 breakdown 做「意图 vs 实际」闭环 diff；
+三段式质检严格区分工具测得 / 模型推断 / 未判定；无 provider 一律 `cloud_unavailable`，
+不静默降级。方案见顶层 `技术方案-分析渲染闭环.md`。
 ## 接 FFmpeg Client
 
 `breakdown.json` 的 `shots[].start/duration` 可以直接变成 FFmpeg Client 的

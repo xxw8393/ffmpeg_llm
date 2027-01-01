@@ -5,6 +5,8 @@
 mod json;
 mod probe;
 mod breakdown;
+mod viewrec;
+mod pipeline;
 
 use crate::json::*;
 use crate::breakdown::{decompose, render_package, check_package, VERSION};
@@ -87,6 +89,20 @@ fn execute(a: &Args) -> Result<String, String> {
 }
 
 fn main() {
+    // viewrec 层用独立参数解析（--left/--right/--ir/--backend 等），不污染主 CLI schema
+    let argv: Vec<String> = std::env::args().skip(1).collect();
+    let dispatch = |f: fn(&[String]) -> Result<String, String>| {
+        match f(&argv) {
+            Ok(s) => println!("{s}"),
+            Err(e) => { eprintln!("错误：{e}"); std::process::exit(1); }
+        }
+    };
+    if !argv.is_empty() && ["storyboard", "compare", "contact", "record", "ir-demo"]
+        .contains(&argv[0].as_str()) { dispatch(viewrec::execute); return; }
+    if !argv.is_empty() && ["plan-diff", "audit", "semantics", "review", "drive",
+                           "remake", "verify", "guard"].contains(&argv[0].as_str()) {
+        dispatch(pipeline::execute); return;
+    }
     let a = match parse_args() { Ok(x) => x, Err(e) => { println!("{e}"); return; } };
     match execute(&a) {
         Ok(s) => println!("{s}"),
