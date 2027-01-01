@@ -113,3 +113,64 @@ def diff_plan_and_breakdown(
 
     rep.ok = len(rep.issues) == 0
     return rep
+
+
+def render_audit_markdown(
+    plan: dict[str, Any],
+    breakdown: dict[str, Any],
+    tol_s: float = 0.25,
+) -> str:
+    """生成三段式分层质检报告（Markdown）：工程事实层 + 工程合理性 + 语义层诚实标注。"""
+    rep = diff_plan_and_breakdown(plan, breakdown, tol_s=tol_s)
+    lines = ["# 成片三段式质检报告", ""]
+
+    # 1. 工程事实层
+    lines.append("## 1. 工程事实层（工具测得）")
+    lines.append(f"- 镜头数：计划 {rep.shot_count_plan} 镜 / 实测 {rep.shot_count_actual} 镜")
+    if rep.duration_plan_s is not None and rep.duration_actual_s is not None:
+        d = rep.duration_diff_s or 0.0
+        lines.append(f"- 总时长：计划 {rep.duration_plan_s:.2f}s / 实测 {rep.duration_actual_s:.2f}s（差值 {d:+.2f}s）")
+    ev = breakdown.get("evidence") or {}
+    if isinstance(ev, dict):
+        if ev.get("fps") is not None:
+            lines.append(f"- 实测帧率：{float(ev['fps']):.2f} fps")
+        if ev.get("codec"):
+            lines.append(f"- 实测编码：{ev['codec']}")
+    lines.append("")
+
+    # 2. 工程合理性判据
+    lines.append("## 2. 工程合理性判据")
+    if not rep.issues:
+        lines.append(f"- 结论：✅ 未发现切点、镜头数或时长超差（容差 ±{tol_s:.2f}s）")
+    else:
+        lines.append("- 结论：⚠ 发现以下偏差，建议复核 Plan 或重渲染：")
+        for iss in rep.issues:
+            lines.append(f"  - {iss}")
+    crf = (plan.get("output") or {}).get("crf")
+    if crf is not None:
+        crf_v = float(crf)
+        if crf_v > 32:
+            lines.append(f"  - 注意：Plan 设定 crf={crf_v:.0f} 偏高，可能出现明显压缩伪影")
+        elif crf_v < 14:
+            lines.append(f"  - 注意：Plan 设定 crf={crf_v:.0f} 偏低，成片体积可能过大")
+    lines.append("")
+
+    # 3. 语义层诚实标注
+    lines.append("## 3. 语义层诚实标注")
+    readers = breakdown.get("readers")
+    if isinstance(readers, list) and readers:
+        lines.append("- 来源（readers）：")
+        for r in readers:
+            lines.append(f"  - {r}")
+    else:
+        lines.append("- 来源（readers）：tool-only（工具层未代答剧本与镜头语言）")
+    if breakdown.get("confidence") is not None:
+        lines.append(f"- 置信度（confidence）：{float(breakdown['confidence']):.2f}")
+    qs = breakdown.get("open_questions")
+    if isinstance(qs, list) and qs:
+        lines.append("- 待模型/人工复核（open_questions）：")
+        for q in qs:
+            lines.append(f"  - {q}")
+    lines.append("")
+    return "\n".join(lines)
+

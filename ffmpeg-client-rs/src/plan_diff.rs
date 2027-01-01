@@ -165,5 +165,85 @@ mod tests {
         let rep_bad = diff_plan_and_breakdown(&plan, &drifted_bd, 0.25);
         assert!(!rep_bad.ok);
         assert!(rep_bad.issues.iter().any(|s| s.contains("切点偏差")));
+
+        let md = render_audit_markdown(&plan, &drifted_bd, 0.25);
+        assert!(md.contains("## 1. 工程事实层（工具测得）"));
+        assert!(md.contains("## 2. 工程合理性判据"));
+        assert!(md.contains("## 3. 语义层诚实标注"));
     }
+}
+
+/// 生成三段式分层质检报告（Markdown）：
+/// 1. 工程事实层（工具测得）
+/// 2. 工程合理性判据（Plan 意图 vs 实际产物）
+/// 3. 语义层诚实标注（readers / confidence / flag / open_questions，不代答、不编造）
+pub fn render_audit_markdown(plan: &Json, breakdown: &Json, tol_s: f64) -> String {
+    let rep = diff_plan_and_breakdown(plan, breakdown, tol_s);
+    let mut lines = vec!["# 成片三段式质检报告".to_string(), String::new()];
+
+    // 1. 工程事实层
+    lines.push("## 1. 工程事实层（工具测得）".into());
+    lines.push(format!("- 镜头数：计划 {} 镜 / 实测 {} 镜", rep.shot_count_plan, rep.shot_count_actual));
+    if let (Some(pt), Some(at)) = (rep.duration_plan_s, rep.duration_actual_s) {
+        let d = rep.duration_diff_s.unwrap_or(0.0);
+        lines.push(format!("- 总时长：计划 {pt:.2}s / 实测 {at:.2}s（差值 {d:+.2}s）"));
+    }
+    if let Some(ev) = breakdown.get("evidence") {
+        if let Some(v) = ev.get("fps").and_then(|x| x.as_f64()) {
+            lines.push(format!("- 实测帧率：{v:.2} fps"));
+        }
+        if let Some(v) = ev.get("codec").and_then(|x| x.as_str()) {
+            lines.push(format!("- 实测编码：{v}"));
+        }
+    }
+    lines.push(String::new());
+
+    // 2. 工程合理性判据
+    lines.push("## 2. 工程合理性判据".into());
+    if rep.issues.is_empty() {
+        lines.push("- 结论：✅ 未发现切点、镜头数或时长超差（容差 ±".to_string() + &format!("{tol_s:.2}s）"));
+    } else {
+        lines.push("- 结论：⚠ 发现以下偏差，建议复核 Plan 或重渲染：".into());
+        for iss in &rep.issues {
+            lines.push(format!("  - {iss}"));
+        }
+    }
+    if let Some(crf) = plan.get("output").and_then(|o| o.get("crf")).and_then(|v| v.as_f64()) {
+        if crf > 32.0 {
+            lines.push(format!("  - 注意：Plan 设定 crf={crf:.0} 偏高，可能出现明显压缩伪影"));
+        } else if crf < 14.0 {
+            lines.push(format!("  - 注意：Plan 设定 crf={crf:.0} 偏低，成片体积可能过大"));
+        }
+    }
+    lines.push(String::new());
+
+    // 3. 语义层诚实标注
+    lines.push("## 3. 语义层诚实标注".into());
+    let readers = breakdown.get("readers").and_then(|v| match v {
+        Json::Arr(a) => Some(a.iter().filter_map(|x| x.as_str()).collect::<Vec<_>>()),
+        _ => None,
+    });
+    if let Some(r) = readers {
+        lines.push(format!("- 来源（readers）：{}", if r.is_empty() { "tool-only" } else { "见明细" }));
+        for item in r {
+            lines.push(format!("  - {item}"));
+        }
+    } else {
+        lines.push("- 来源（readers）：tool-only（工具层未代答剧本与镜头语言）".into());
+    }
+    if let Some(conf) = breakdown.get("confidence").and_then(|v| v.as_f64()) {
+        lines.push(format!("- 置信度（confidence）：{conf:.2}"));
+    }
+    if let Some(Json::Arr(qs)) = breakdown.get("open_questions") {
+        if !qs.is_empty() {
+            lines.push("- 待模型/人工复核（open_questions）：".into());
+            for q in qs {
+                if let Some(s) = q.as_str() {
+                    lines.push(format!("  - {s}"));
+                }
+            }
+        }
+    }
+    lines.push(String::new());
+    lines.join("\n")
 }
