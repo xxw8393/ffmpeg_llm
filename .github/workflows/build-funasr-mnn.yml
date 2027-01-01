@@ -74,11 +74,31 @@ jobs:
           ls -lh ./onnx ./models >> "$GITHUB_STEP_SUMMARY"
           echo '```' >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Build funasr-mnn CLI scaffold
+      - name: Build MNN runtime (low-memory)
+        run: |
+          MNN_SRC="$RUNNER_TEMP/MNN"
+          git clone --depth 1 https://github.com/alibaba/MNN.git "$MNN_SRC"
+          cmake -S "$MNN_SRC" -B "$MNN_SRC/build" \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DMNN_LOW_MEMORY=ON \
+            -DMNN_SEP_BUILD=OFF \
+            -DMNN_BUILD_SHARED_LIBS=OFF \
+            -DMNN_BUILD_TEST=OFF \
+            -DMNN_BUILD_TOOLS=OFF
+          cmake --build "$MNN_SRC/build" -j"$(nproc)"
+          echo "MNN_ROOT=$MNN_SRC" >> "$GITHUB_ENV"
+
+      - name: Build funasr-mnn with MNN runtime
         working-directory: funasr-mnn
         run: |
-          cmake -S . -B build
-          cmake --build build -j
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DMNN_ROOT="$MNN_ROOT"
+          cmake --build build -j"$(nproc)"
+
+      - name: Run end-to-end funasr-mnn inference test
+        working-directory: funasr-mnn
+        if: ${{ inputs.model == 'iic/speech_paraformer_asr_nat-zh-cn-16k-common-vocab8358-tensorflow1' }}
+        run: |
+          python -m unittest scripts/test_funasr_mnn_infer.py -v
 
       - name: Pack converted ASR backup
         if: ${{ inputs.model == 'iic/speech_paraformer_asr_nat-zh-cn-16k-common-vocab8358-tensorflow1' && inputs.quant == 'weight-quant-8' }}
