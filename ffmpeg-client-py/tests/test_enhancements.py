@@ -245,6 +245,26 @@ class ZeroDepEnhancementTests(unittest.TestCase):
         self.assertTrue(to_vtt(cues).startswith("WEBVTT\n"))
         self.assertIn("[Script Info]", to_ass(cues, title="Demo"))
 
+    def test_plan_diff_detects_drift(self):
+        from ffmpeg_client.plan_diff import diff_plan_and_breakdown
+
+        plan = {
+            "segments": [
+                {"source": 0, "start": 0, "duration": 2.0},
+                {"source": 0, "start": 2, "duration": 2.0},
+                {"source": 0, "start": 4, "duration": 2.0},
+            ]
+        }
+        good_bd = {"shots": [{"start": 0.0, "end": 2.0}, {"start": 2.0, "end": 4.0}, {"start": 4.0, "end": 6.0}]}
+        rep_ok = diff_plan_and_breakdown(plan, good_bd, tol_s=0.25)
+        self.assertTrue(rep_ok.ok)
+        self.assertEqual(rep_ok.cut_diffs_s, [0.0, 0.0])
+
+        drifted_bd = {"shots": [{"start": 0.0, "end": 2.4}, {"start": 2.4, "end": 4.0}, {"start": 4.0, "end": 6.0}]}
+        rep_bad = diff_plan_and_breakdown(plan, drifted_bd, tol_s=0.25)
+        self.assertFalse(rep_bad.ok)
+        self.assertTrue(any("切点偏差" in s for s in rep_bad.issues))
+
 
 if __name__ == "__main__":
     unittest.main()

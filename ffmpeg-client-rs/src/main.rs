@@ -61,6 +61,7 @@ struct Args {
     json: bool, capabilities: bool, doctor: bool, show_config: bool, set_config: Option<String>,
     mcp: bool, cloud_provider: String, backend: Option<String>,
     pipeline: Option<String>, voice: bool, voice_file: Option<String>,
+    plan_diff: Option<(String, String)>,
 }
 fn parse_args() -> Result<Args, String> {
     let raw: Vec<String> = std::env::args().skip(1).collect();
@@ -68,7 +69,7 @@ fn parse_args() -> Result<Args, String> {
         dry_run: false, llm: false, model: None, base_url: None, api_key: None,
         json: false, capabilities: false, doctor: false, show_config: false, set_config: None,
         mcp: false, cloud_provider: "none".into(), backend: None,
-        pipeline: None, voice: false, voice_file: None };
+        pipeline: None, voice: false, voice_file: None, plan_diff: None };
     let mut i = 0;
     while i < raw.len() {
         let x = &raw[i];
@@ -83,6 +84,13 @@ fn parse_args() -> Result<Args, String> {
             "--pipeline" => { i += 1; a.pipeline = Some(raw.get(i).ok_or("--pipeline 缺参数")?.clone()); }
             "--voice-file" => { i += 1; a.voice_file = Some(raw.get(i).ok_or("--voice-file 缺参数")?.clone()); }
             "--set-config" => { i += 1; a.set_config = Some(raw.get(i).ok_or("--set-config 缺参数")?.clone()); }
+            "--plan-diff" => {
+                i += 1;
+                let p = raw.get(i).ok_or("--plan-diff 需要 <plan.json> <breakdown.json>")?.clone();
+                i += 1;
+                let b = raw.get(i).ok_or("--plan-diff 需要 <plan.json> <breakdown.json>")?.clone();
+                a.plan_diff = Some((p, b));
+            }
             "--voice" => a.voice = true,
             "--dry-run" => a.dry_run = true,
             "--llm" => a.llm = true,
@@ -146,6 +154,30 @@ fn main() {
     if args.show_config {
         let cfg = ffmpeg_client::config::UserConfig::load(&args.workspace);
         println!("{}", cfg.to_json().pretty());
+        return;
+    }
+    if let Some((plan_path, bd_path)) = &args.plan_diff {
+        let plan_txt = std::fs::read_to_string(plan_path).unwrap_or_else(|e| {
+            eprintln!("读取 Plan 失败：{e}");
+            std::process::exit(2);
+        });
+        let bd_txt = std::fs::read_to_string(bd_path).unwrap_or_else(|e| {
+            eprintln!("读取 breakdown.json 失败：{e}");
+            std::process::exit(2);
+        });
+        let plan_json = ffmpeg_client::json::parse(&plan_txt).unwrap_or_else(|e| {
+            eprintln!("解析 Plan JSON 失败：{e}");
+            std::process::exit(2);
+        });
+        let bd_json = ffmpeg_client::json::parse(&bd_txt).unwrap_or_else(|e| {
+            eprintln!("解析 breakdown.json 失败：{e}");
+            std::process::exit(2);
+        });
+        let rep = ffmpeg_client::plan_diff::diff_plan_and_breakdown(&plan_json, &bd_json, 0.25);
+        println!("{}", rep.to_json().pretty());
+        if !rep.ok {
+            std::process::exit(1);
+        }
         return;
     }
     if args.mcp {
