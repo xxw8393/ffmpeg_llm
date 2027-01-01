@@ -265,6 +265,12 @@ class ZeroDepEnhancementTests(unittest.TestCase):
         self.assertFalse(rep_bad.ok)
         self.assertTrue(any("切点偏差" in s for s in rep_bad.issues))
 
+        from ffmpeg_client.plan_diff import render_audit_markdown
+        md = render_audit_markdown(plan, drifted_bd, tol_s=0.25)
+        self.assertIn("## 1. 工程事实层（工具测得）", md)
+        self.assertIn("## 2. 工程合理性判据", md)
+        self.assertIn("## 3. 语义层诚实标注", md)
+
 
 if __name__ == "__main__":
     unittest.main()
