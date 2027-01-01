@@ -145,3 +145,13 @@ ffmpeg-client --config --workspace ./ws
 ```
 
 可配置字段：`llm_base_url`、`llm_model`、`llm_api_key`、`asr_bin`、`asr_model_dir`、`asr_language`、`audio_device`（`--voice` 的麦克风）、`default_preset`（`douyin`/`xiaohongshu`/`bilibili`/`youtube`）、`default_loudnorm`、`default_subtitle_font`、`ffmpeg_bin`、`ffprobe_bin`、`denoise_model`。
+
+## 7. 两阶段预览与成片质检清单（借鉴 cinecode）
+对长视频或复杂 Pipeline，推荐按两阶段执行，避免一次渲染半天发现问题：
+1. **阶段一（预览）**：先 `--dry-run` 校验命令与参数，再抽取 2~3 张关键帧或渲染低清草稿供确认。
+2. **阶段二（质检 Checklist）**：终版渲染前后核对：
+   - 首帧是否有有效画面（避免黑屏/卡死）；
+   - 响度是否达标（YouTube `-14 LUFS` / 国内平台 `-16 LUFS`）；
+   - 字幕可读性（已按竖屏行宽折行、无压脸/出界）；
+   - 时长、分辨率、帧率与音轨符合预期；
+   - 系列视频可直接保存为 `UserConfig` + `render_pipeline_template` 复用。
