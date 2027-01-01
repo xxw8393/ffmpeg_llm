@@ -1,0 +1,17 @@
+[package]
+name = "rea-video-rs"
+version = "0.1.0"
+edition = "2021"
+description = "VIDEO.md tool-layer video breakdown, Rust zero-crate peer of rea-video-py"
+license = "Apache-2.0"
+
+[[bin]]
+name = "rea-video-rs"
+path = "src/main.rs"
+
+[dependencies]
+# 刻意零 crate：JSON、CLI、ffprobe/ffmpeg 编排全用标准库；
+# 视觉判定 / 声音分离 / 视频生成留给 CloudProvider 或 Python 侧模型。
+
+[profile.release]
+opt-level = 2
