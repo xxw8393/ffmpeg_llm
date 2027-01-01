@@ -80,12 +80,22 @@ int main(int argc, char** argv) {
     }
 
     const std::string model_path = model_dir + "/model.mnn";
+    MNN::ScheduleConfig sched;
+    sched.type = MNN_FORWARD_CPU;
+    MNN::BackendConfig backend_cfg;
+    // W8 权值量化搭配 Memory_Low (memory=2)：运行时按需反量化，避免加载阶段全部展开为 FP32
+    backend_cfg.memory = MNN::BackendConfig::Memory_Low;
+    sched.backendConfig = &backend_cfg;
+    std::shared_ptr<MNN::Express::Executor::RuntimeManager> rtmgr(
+        MNN::Express::Executor::RuntimeManager::createRuntimeManager(sched),
+        MNN::Express::Executor::RuntimeManager::destroy);
+
     MNN::Express::Module::Config config;
     config.dynamic = true;
     config.shapeMutable = true;
     std::shared_ptr<MNN::Express::Module> module(
         MNN::Express::Module::load({"speech", "speech_lengths"}, {"logits", "token_num"},
-                                   model_path.c_str(), &config),
+                                   model_path.c_str(), rtmgr, &config),
         MNN::Express::Module::destroy);
     if (!module) {
         std::cerr << "错误: 无法加载 MNN 模型: " << model_path << "\n";

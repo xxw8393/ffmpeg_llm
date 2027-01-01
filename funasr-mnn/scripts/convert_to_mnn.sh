@@ -26,6 +26,10 @@ while [ $# -gt 0 ]; do
         shift
       fi
       ;;
+    --save-external-data|--saveExternalData)
+      EXTRA_ARGS+=(--saveExternalData)
+      shift
+      ;;
     *)
       EXTRA_ARGS+=("$1")
       shift
