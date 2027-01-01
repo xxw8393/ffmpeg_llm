@@ -56,7 +56,7 @@ fn usage() {
 }
 
 struct Args {
-    text: String, workspace: String, media: Vec<String>, dry_run: bool,
+    text: String, workspace: String, media: Vec<String>, dry_run: bool, auto_heal: bool,
     llm: bool, model: Option<String>, base_url: Option<String>, api_key: Option<String>,
     json: bool, capabilities: bool, doctor: bool, show_config: bool, set_config: Option<String>,
     mcp: bool, cloud_provider: String, backend: Option<String>,
@@ -67,7 +67,7 @@ struct Args {
 fn parse_args() -> Result<Args, String> {
     let raw: Vec<String> = std::env::args().skip(1).collect();
     let mut a = Args { text: String::new(), workspace: "./workspace".into(), media: vec![],
-        dry_run: false, llm: false, model: None, base_url: None, api_key: None,
+        dry_run: false, auto_heal: false, llm: false, model: None, base_url: None, api_key: None,
         json: false, capabilities: false, doctor: false, show_config: false, set_config: None,
         mcp: false, cloud_provider: "none".into(), backend: None,
         pipeline: None, voice: false, voice_file: None, plan_diff: None, audit: None };
@@ -101,6 +101,7 @@ fn parse_args() -> Result<Args, String> {
             }
             "--voice" => a.voice = true,
             "--dry-run" => a.dry_run = true,
+            "--auto-heal" => a.auto_heal = true,
             "--llm" => a.llm = true,
             "--json" => a.json = true,
             "--capabilities" => a.capabilities = true,
@@ -283,7 +284,17 @@ fn main() {
             }
         }
     }
-    let r = client.chat_with_backend(&prompt, args.dry_run, "", args.backend.as_deref());
+    let mut r = client.chat_with_backend(&prompt, args.dry_run, "", args.backend.as_deref());
+    if !r.ok && args.auto_heal && !args.dry_run && r.status == "error" {
+        let rev = format!(
+            "上次 FFmpeg 执行失败，请修复参数后重新输出 Plan。\n错误：{}\n日志尾部：\n{}",
+            r.error, r.stderr_tail
+        );
+        if !args.json {
+            eprintln!("⚠ 触发 --auto-heal，正在根据报错日志自动重试 1 次…");
+        }
+        r = client.chat_with_backend(&prompt, args.dry_run, &rev, args.backend.as_deref());
+    }
 
     if args.json {
         let mut payload = r.to_json();

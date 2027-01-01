@@ -44,6 +44,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--workspace", default="./workspace", help="工作区目录（素材与产物都放这里）")
     ap.add_argument("--media", action="append", default=[], help="登记素材文件，可重复")
     ap.add_argument("--dry-run", action="store_true", help="只打印命令不执行")
+    ap.add_argument("--auto-heal", action="store_true", help="FFmpeg 执行失败时带错误日志自动重试 1 次")
     ap.add_argument("--llm", action="store_true", help="用真实 LLM（读 OPENAI_API_KEY / OPENAI_BASE_URL / OPENAI_MODEL）")
     ap.add_argument("--model", default=None, help="模型名")
     ap.add_argument("--base-url", default=None, help="OpenAI-compatible 端点")
@@ -130,6 +131,15 @@ def main(argv: list[str] | None = None) -> int:
         prompt = voice_text
     result = client.chat(prompt, dry_run=args.dry_run,
                          backend_override=args.backend)
+    if not result.ok and args.auto_heal and not args.dry_run and result.status == "error":
+        rev = (
+            f"上次 FFmpeg 执行失败，请修复参数后重新输出 Plan。\n"
+            f"错误：{result.error}\n日志尾部：\n{result.stderr_tail}"
+        )
+        if not args.json:
+            print("⚠ 触发 --auto-heal，正在根据报错日志自动重试 1 次…", file=sys.stderr)
+        result = client.chat(prompt, dry_run=args.dry_run,
+                             revision=rev, backend_override=args.backend)
 
     if args.json:
         payload = {
