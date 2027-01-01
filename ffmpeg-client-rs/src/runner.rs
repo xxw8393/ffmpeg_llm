@@ -528,5 +528,24 @@ mod tests {
         assert!(diagnose_ffmpeg_error("Invalid data found when processing input").unwrap().contains("损坏"));
         assert!(diagnose_ffmpeg_error("frame=10 fps=30").is_none());
     }
+
+    #[test]
+    fn progress_line_formats_percent_and_speed() {
+        let s = format_progress_line(5_000_000, Some(10.0), "2.0x");
+        assert!(s.contains("50.0%"));
+        assert!(s.contains("2.0x"));
+    }
+}
+
+/// 将 FFmpeg `-progress pipe:1` 的 `out_time_us` 与速度格式化为终端可读进度字符串。
+pub fn format_progress_line(out_time_us: u64, total_s: Option<f64>, speed: &str) -> String {
+    let cur_s = out_time_us as f64 / 1_000_000.0;
+    match total_s {
+        Some(tot) if tot > 0.0 => {
+            let pct = (cur_s / tot * 100.0).clamp(0.0, 100.0);
+            format!("{pct:5.1}% ({cur_s:.1}s / {tot:.1}s) speed={speed}")
+        }
+        _ => format!("{cur_s:.1}s speed={speed}"),
+    }
 }
 

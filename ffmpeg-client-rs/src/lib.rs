@@ -13,6 +13,7 @@ pub mod workflows;
 pub mod asr;
 pub mod doctor;
 pub mod config;
+pub mod plan_diff;
 pub mod voice;
 pub mod session;
 

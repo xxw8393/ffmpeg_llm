@@ -168,9 +168,14 @@ fn main() {
         std::process::exit(2);
     }
 
+    let user_cfg = ffmpeg_client::config::UserConfig::load(&args.workspace);
+    let has_cfg_llm = !user_cfg.llm_base_url.is_empty() || !user_cfg.llm_model.is_empty();
     let planner: Box<dyn Planner> = if args.llm || args.api_key.is_some()
-        || args.model.is_some() || args.base_url.is_some() {
+        || args.model.is_some() || args.base_url.is_some() || has_cfg_llm {
         let mut p = OpenAIPlanner::from_env();
+        if !user_cfg.llm_model.is_empty() { p.model = user_cfg.llm_model.clone(); }
+        if !user_cfg.llm_base_url.is_empty() { p.base_url = user_cfg.llm_base_url.clone(); }
+        if !user_cfg.llm_api_key.is_empty() { p.api_key = user_cfg.llm_api_key.clone(); }
         if let Some(m) = args.model { p.model = m; }
         if let Some(u) = args.base_url { p.base_url = u; }
         if let Some(k) = args.api_key { p.api_key = k; }
