@@ -12,6 +12,7 @@ on:
           - iic/speech_paraformer_asr_nat-zh-cn-16k-common-vocab8358-tensorflow1
           - iic/speech_paraformer-large_asr_nat-zh-cn-16k-common-vocab8404-pytorch
           - iic/speech_fsmn_vad_zh-cn-16k-common-pytorch
+          - silero-vad
           - iic/SenseVoiceSmall
       quant:
         description: 'MNN quantization mode'
@@ -52,10 +53,17 @@ jobs:
       - name: Export FunASR model to ONNX
         working-directory: funasr-mnn
         run: |
-          python scripts/export_funasr_onnx.py \
-            --model "${{ inputs.model }}" \
-            --out ./onnx \
-            --allow-download
+          if [ "${{ inputs.model }}" = "silero-vad" ]; then
+            mkdir -p ./onnx
+            curl -L -o ./onnx/silero_vad.onnx \
+              "https://raw.githubusercontent.com/snakers4/silero-vad/master/src/silero_vad/data/silero_vad.onnx"
+            ls -lh ./onnx/silero_vad.onnx
+          else
+            python scripts/export_funasr_onnx.py \
+              --model "${{ inputs.model }}" \
+              --out ./onnx \
+              --allow-download
+          fi
 
       - name: Convert ONNX to MNN
         working-directory: funasr-mnn
