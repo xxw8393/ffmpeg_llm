@@ -11,6 +11,7 @@ on:
         options:
           - iic/speech_paraformer_asr_nat-zh-cn-16k-common-vocab8358-tensorflow1
           - iic/speech_paraformer-large_asr_nat-zh-cn-16k-common-vocab8404-pytorch
+          - iic/speech_fsmn_vad_zh-cn-16k-common-pytorch
           - iic/SenseVoiceSmall
       quant:
         description: 'MNN quantization mode'
