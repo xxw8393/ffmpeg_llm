@@ -139,3 +139,32 @@ bool write_srt(const std::string& path, const std::string& text, double duration
     }
     return true;
 }
+
+std::vector<VadSegment> merge_vad_segments(const std::vector<VadSegment>& segments,
+                                           double total_duration_sec,
+                                           double margin_sec,
+                                           double max_gap_sec) {
+    if (segments.empty()) return {};
+    std::vector<VadSegment> padded;
+    padded.reserve(segments.size());
+    for (const auto& seg : segments) {
+        if (seg.end_s <= seg.start_s) continue;
+        double s = std::max(0.0, seg.start_s - margin_sec);
+        double e = total_duration_sec > 0.0 ? std::min(total_duration_sec, seg.end_s + margin_sec)
+                                            : (seg.end_s + margin_sec);
+        if (e > s) padded.push_back({s, e});
+    }
+    if (padded.empty()) return {};
+    std::sort(padded.begin(), padded.end(),
+              [](const VadSegment& a, const VadSegment& b) { return a.start_s < b.start_s; });
+    std::vector<VadSegment> merged;
+    merged.push_back(padded[0]);
+    for (size_t i = 1; i < padded.size(); ++i) {
+        if (padded[i].start_s - merged.back().end_s <= max_gap_sec) {
+            merged.back().end_s = std::max(merged.back().end_s, padded[i].end_s);
+        } else {
+            merged.push_back(padded[i]);
+        }
+    }
+    return merged;
+}
