@@ -75,12 +75,67 @@ static std::string format_ts(double sec) {
     return oss.str();
 }
 
+static std::vector<std::string> split_sentences(const std::string& text, size_t max_bytes = 60) {
+    std::vector<std::string> cues;
+    std::string cur;
+    auto flush = [&]() {
+        while (!cur.empty() && (cur.front() == ' ' || cur.front() == '\t')) cur.erase(cur.begin());
+        while (!cur.empty() && (cur.back() == ' ' || cur.back() == '\t')) cur.pop_back();
+        if (!cur.empty()) {
+            cues.push_back(cur);
+            cur.clear();
+        }
+    };
+    const char* delims[] = {"。", "！", "？", "；", "\n", ".", "!", "?", ";"};
+    for (size_t i = 0; i < text.size();) {
+        bool matched_delim = false;
+        for (const char* d : delims) {
+            std::string ds(d);
+            if (text.compare(i, ds.size(), ds) == 0) {
+                cur += ds;
+                i += ds.size();
+                flush();
+                matched_delim = true;
+                break;
+            }
+        }
+        if (matched_delim) continue;
+        unsigned char c = static_cast<unsigned char>(text[i]);
+        size_t clen = 1;
+        if ((c & 0xE0) == 0xC0) clen = 2;
+        else if ((c & 0xF0) == 0xE0) clen = 3;
+        else if ((c & 0xF8) == 0xF0) clen = 4;
+        if (i + clen > text.size()) clen = text.size() - i;
+        cur.append(text, i, clen);
+        i += clen;
+        if (cur.size() >= max_bytes) {
+            flush();
+        }
+    }
+    flush();
+    if (cues.empty() && !text.empty()) cues.push_back(text);
+    return cues;
+}
+
 bool write_srt(const std::string& path, const std::string& text, double duration_sec, std::string& err) {
     std::ofstream ofs(path);
     if (!ofs) {
         err = "无法写入 SRT: " + path;
         return false;
     }
-    ofs << "1\n00:00:00,000 --> " << format_ts(duration_sec) << "\n" << text << "\n";
+    auto cues = split_sentences(text);
+    if (cues.empty()) return true;
+    size_t total_len = 0;
+    for (const auto& s : cues) total_len += std::max<size_t>(1, s.size());
+    double cur_t = 0.0;
+    for (size_t i = 0; i < cues.size(); ++i) {
+        double weight = static_cast<double>(std::max<size_t>(1, cues[i].size())) / static_cast<double>(total_len);
+        double next_t = (i + 1 == cues.size()) ? duration_sec : std::min(duration_sec, cur_t + duration_sec * weight);
+        ofs << (i + 1) << "\n"
+            << format_ts(cur_t) << " --> " << format_ts(next_t) << "\n"
+            << cues[i] << "\n";
+        if (i + 1 < cues.size()) ofs << "\n";
+        cur_t = next_t;
+    }
     return true;
 }
